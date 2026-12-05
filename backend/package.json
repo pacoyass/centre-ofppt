@@ -54,7 +54,7 @@
     "nodemailer": "^10.0.10",
     "otplib": "^13.4.1",
     "paseto": "^3.1.4",
-    "pdfjs-dist": "5.4.296",
+    "pdfjs-dist": "6.5.438",
     "pg": "^8.21.0",
     "qrcode": "^1.5.4",
     "rate-limit-redis": "^5.0.0",
