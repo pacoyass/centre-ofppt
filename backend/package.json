@@ -57,7 +57,7 @@
     "pdfjs-dist": "5.4.296",
     "pg": "^8.21.0",
     "qrcode": "^1.5.4",
-    "rate-limit-redis": "^5.0.0",
+    "rate-limit-redis": "^6.0.2",
     "ua-parser-js": "^2.0.10",
     "uuid": "^14.0.0",
     "web-push": "^3.6.7",
