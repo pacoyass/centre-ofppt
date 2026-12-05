@@ -116,7 +116,16 @@ function assertActingTeacher(teacherId) {
  * @returns {string}
  */
 export function sanitizeImportFileName(fileName) {
-  const base = path.basename(typeof fileName === 'string' ? fileName : '');
+  // Split on BOTH separators explicitly. `path.basename` is platform-dependent:
+  // on POSIX a backslash is an ordinary character, so a Windows-style path
+  // (`C:\Users\x\report.csv`) survived intact and the whole string became the
+  // display name — CI runs Linux, so the suite failed there while local Windows
+  // runs stayed green. `split` always yields at least one element, so `pop()`
+  // never returns undefined. This is display-name sanitisation only; the stored
+  // file name is never used as a path (see `stageImportFile`).
+  const base = (typeof fileName === 'string' ? fileName : '')
+    .split(/[\\/]/)
+    .pop();
   const cleaned = base.replace(/[\p{Cc}]/gu, '').trim();
   return cleaned.length > 0 ? cleaned.slice(0, 255) : 'import';
 }

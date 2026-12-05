@@ -154,6 +154,17 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/topos_ci_disposable
 
+      # `src/__tests__/redis-recovery-app.test.js:222` declares its two tests as
+      # `it.skipIf(!redisUpByDefault)`, where the guard is
+      # `docker(['image', 'inspect', 'redis:7-alpine']).status === 0` — a LOCAL image
+      # check. The job's own Redis service is `redis:7`, so `redis:7-alpine` is absent
+      # on a fresh runner, the two tests skip, and the zero-skip assertion below fails.
+      # Pulling the image is sufficient and is the only prerequisite: the suite starts
+      # its own container on **6398** (`REDIS_PORT`, line 16) and stops/restarts it to
+      # drive readiness transitions, so it never touches the `6399` service.
+      - name: Pull the disposable Redis image the recovery suite starts
+        run: docker pull redis:7-alpine
+
       - name: Run full test suite in Redis mode
         working-directory: ./backend
         run: mkdir -p reports && npm run test -- --reporter=default --reporter=json --outputFile=reports/vitest-redis.json
@@ -174,6 +185,28 @@ jobs:
       - name: Assert Redis-dependent tests executed (no silent skips)
         working-directory: ./backend
         run: node scripts/assert-redis-tests-ran.mjs reports/vitest-redis.json
+
+      # Diagnostics for a failing suite. `if: always()`, because a failing step
+      # above stops the job — which is exactly when the report is needed.
+      #
+      # The RAW report is deliberately NOT uploaded: artifacts of a public
+      # repository are world-readable, and a Vitest report can carry connection
+      # strings, tokens and fixture data inside failure messages. The summary is
+      # redacted by `scripts/sanitize-vitest-report.mjs` (credentials, connection
+      # URLs, tokens, long opaque values, emails) and kept for 3 days only.
+      - name: Summarize the Redis-mode report (redacted)
+        if: always()
+        working-directory: ./backend
+        run: node scripts/sanitize-vitest-report.mjs reports/vitest-redis.json reports/vitest-redis.summary.txt
+
+      - name: Upload the redacted summary (short retention)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vitest-redis-summary
+          path: backend/reports/vitest-redis.summary.txt
+          retention-days: 3
+          if-no-files-found: warn
 
   # The destructive role-seed suite, isolated from the suite above.
   #

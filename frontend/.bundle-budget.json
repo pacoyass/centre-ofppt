@@ -1,19 +1,19 @@
 {
-  "buildId": "oH_VW0j3gkXG31aHog071",
-  "routeCount": 47,
-  "sharedGzip": 131817,
+  "buildId": "-aQnZBRqllwnApb4YalAJ",
+  "routeCount": 61,
+  "sharedGzip": 240272,
   "libraries": {
     "gsap+lenis": {
-      "file": "static/chunks/1mbyuu4qrwdv9.js",
-      "filename": "1mbyuu4qrwdv9.js",
-      "gzip": 49999,
+      "file": "static/chunks/05um_k55ae4le.js",
+      "filename": "05um_k55ae4le.js",
+      "gzip": 52254,
       "routes": 1
     },
     "framer-motion": {
-      "file": "static/chunks/3gby_h_ai6xun.js",
-      "filename": "3gby_h_ai6xun.js",
-      "gzip": 45120,
-      "routes": 46
+      "file": "static/chunks/2u7jbq_n-ioeb.js",
+      "filename": "2u7jbq_n-ioeb.js",
+      "gzip": 42809,
+      "routes": 27
     }
   }
 }

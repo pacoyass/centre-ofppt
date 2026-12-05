@@ -23,12 +23,25 @@
  * it to catch direction, and Lighthouse for absolute numbers.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const DIST = join(ROOT, ".next");
+/**
+ * Which build to measure.
+ *
+ * Defaults to `.next`, so every existing caller behaves exactly as before. The
+ * override exists because a production build must sometimes go to an isolated
+ * directory (a second build for comparison, or measuring while a dev server owns
+ * `.next`), and the checker hard-coding one path made that impossible to verify.
+ * It is read from `NEXT_DIST_DIR` — the same variable `next.config.mjs` uses for
+ * `distDir` — so the build and the measurement agree by construction.
+ */
+const DIST_DIR = process.env.NEXT_DIST_DIR || ".next";
+// `resolve`, not `join`: a relative value is taken from the project root, and an
+// absolute one is honoured as given, so a test can point it at a temp fixture.
+const DIST = resolve(ROOT, DIST_DIR);
 const BUDGET_PATH = join(ROOT, ".bundle-budget.json");
 
 /** Growth tolerated for byte budgets before the check fails. */
@@ -120,7 +133,9 @@ function report(current) {
 
 function main() {
   if (!existsSync(join(DIST, "BUILD_ID"))) {
-    console.error("No production build found in .next — run `npm run build`.");
+    console.error(
+      `No production build found in ${DIST_DIR} — run \`npm run build\`.`,
+    );
     process.exit(2);
   }
 

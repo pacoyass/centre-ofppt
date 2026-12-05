@@ -75,9 +75,25 @@ Sentry.init({
   // `NODE_ENV`, for `next dev` and `next build` alike.
   environment: process.env.NODE_ENV,
 
-  // Without this the SDK attaches IP, cookies and headers on its own, before
-  // `beforeSend` below is ever consulted.
-  sendDefaultPii: false,
+  // v11 removed `sendDefaultPii` and made collection *more* permissive by default:
+  // with `dataCollection` unset it now sends user info, cookies, request and response
+  // bodies, and database query data, where v10's `sendDefaultPii: false` sent none of
+  // them ("Data Collection", v10-to-v11 migration guide). This block is the
+  // v10-equivalent baseline the guide publishes, so the SDK still attaches nothing
+  // personal on its own before `beforeSend` below is consulted.
+  dataCollection: {
+    userInfo: false,
+    cookies: false,
+    httpHeaders: {
+      request: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+      response: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+    },
+    httpBodies: [],
+    urlQueryParams: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+    genAI: { inputs: false, outputs: false },
+    databaseQueryData: false,
+    graphQL: { document: false, variables: false },
+  },
 
   tracesSampleRate: process.env.NODE_ENV === "development" ? 1.0 : 0.1,
 

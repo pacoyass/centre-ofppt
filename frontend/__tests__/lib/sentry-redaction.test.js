@@ -84,15 +84,44 @@ async function optionsFor(name) {
 }
 
 describe("every config refuses default PII", () => {
+  // v11 removed `sendDefaultPii` and made collection *more* permissive by default, so
+  // the guarantee is expressed through `dataCollection` now. These assertions pin the
+  // v10-equivalent baseline the official migration guide publishes: every category that
+  // can carry personal data stays off, and the two filter-capable ones deny the
+  // credential-shaped set rather than forwarding it. This replaces one assertion with
+  // nine per config, so the migration tightened this test rather than relaxing it.
+  const SENSITIVE = ["forwarded", "-ip", "remote-", "via", "-user"];
+
   it.each([
     "client",
     "server",
     "edge",
-  ])("%s sets sendDefaultPii false", async (name) => {
-    // Without this the SDK attaches IP, cookies and headers on its own,
-    // before any beforeSend the file defines.
+  ])("%s disables the personal-data categories", async (name) => {
     const options = await optionsFor(name);
-    expect(options.sendDefaultPii).toBe(false);
+
+    // The removed option must never return as a silent no-op.
+    expect(options.sendDefaultPii).toBeUndefined();
+    expect(options.dataCollection).toMatchObject({
+      userInfo: false,
+      cookies: false,
+      httpBodies: [],
+      databaseQueryData: false,
+      genAI: { inputs: false, outputs: false },
+      graphQL: { document: false, variables: false },
+    });
+  });
+
+  it.each([
+    "client",
+    "server",
+    "edge",
+  ])("%s denies the credential-shaped headers and query keys", async (name) => {
+    const options = await optionsFor(name);
+    const { httpHeaders, urlQueryParams } = options.dataCollection;
+
+    expect(httpHeaders.request.deny).toEqual(SENSITIVE);
+    expect(httpHeaders.response.deny).toEqual(SENSITIVE);
+    expect(urlQueryParams.deny).toEqual(SENSITIVE);
   });
 });
 

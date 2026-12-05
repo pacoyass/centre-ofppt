@@ -13,7 +13,10 @@ const withSentryConfig = vi.hoisted(() =>
   vi.fn((config) => ({ config, sentry: true })),
 );
 
-vi.mock("@sentry/nextjs", () => ({ withSentryConfig }));
+// v11 moved the build-time configuration to `@sentry/nextjs/config` ("The
+// `withSentryConfig` Entry Point Moved"), which is the specifier `next.config.mjs`
+// now imports, so the mock has to name that entry point to intercept it.
+vi.mock("@sentry/nextjs/config", () => ({ withSentryConfig }));
 
 const SENTRY_VARS = ["SENTRY_ORG", "SENTRY_PROJECT", "SENTRY_AUTH_TOKEN"];
 

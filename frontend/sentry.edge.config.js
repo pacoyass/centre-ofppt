@@ -10,7 +10,24 @@ Sentry.init({
   // naming it on both sides keeps the two configs readable as a pair.
   environment: process.env.NODE_ENV,
 
-  sendDefaultPii: false,
+  // v11 removed `sendDefaultPii` and made collection *more* permissive by default
+  // ("Data Collection", v10-to-v11 migration guide): unset, it now sends user info,
+  // cookies, request and response bodies, and database query data. This block is the
+  // v10-equivalent baseline, so this process still sends no personal data on its own
+  // before `beforeSend` below is consulted.
+  dataCollection: {
+    userInfo: false,
+    cookies: false,
+    httpHeaders: {
+      request: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+      response: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+    },
+    httpBodies: [],
+    urlQueryParams: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+    genAI: { inputs: false, outputs: false },
+    databaseQueryData: false,
+    graphQL: { document: false, variables: false },
+  },
 
   tracesSampleRate: process.env.NODE_ENV === "development" ? 1.0 : 0.1,
 

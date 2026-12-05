@@ -1,4 +1,6 @@
-import { withSentryConfig } from "@sentry/nextjs";
+// v11 moved the build-time configuration to its own entry point
+// ("The `withSentryConfig` Entry Point Moved", v10-to-v11 migration guide).
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {

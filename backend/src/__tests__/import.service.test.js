@@ -474,6 +474,51 @@ describe('import.service — pure helpers', () => {
     expect(sanitizeImportFileName('\u0000\u0001')).toBe('import');
     expect(sanitizeImportFileName(undefined)).toBe('import');
   });
+
+  // Slice 18 — the platform-dependent separator bug.
+  //
+  // The display name was derived with `path.basename`, which is platform-dependent:
+  // on POSIX a backslash is an ordinary character, so a Windows-style path survived
+  // intact and the whole `C:\Users\x\...` string became the display name. CI (Linux)
+  // failed while local Windows runs stayed green, so each separator style is pinned
+  // explicitly here rather than relying on the host's `path` semantics.
+  it.each([
+    [
+      'windows path',
+      'C:\\Users\\x\\liste des \u00e9tudiants.csv',
+      'liste des \u00e9tudiants.csv',
+    ],
+    ['posix path', '/home/x/liste.csv', 'liste.csv'],
+    ['windows relative', 'uploads\\2026\\mars\\liste.csv', 'liste.csv'],
+    ['posix relative', 'uploads/2026/mars/liste.csv', 'liste.csv'],
+    ['mixed separators', 'uploads/2026\\mars/liste.csv', 'liste.csv'],
+    ['mixed with drive', 'C:\\Users/x/liste.csv', 'liste.csv'],
+    ['backslash only', '\\liste.csv', 'liste.csv'],
+  ])('takes the last segment of a %s', (_label, input, expected) => {
+    expect(sanitizeImportFileName(input)).toBe(expected);
+  });
+
+  it('never leaves a path separator in the display name', () => {
+    const inputs = [
+      'C:\\Users\\x\\liste.csv',
+      '/home/x/liste.csv',
+      'uploads/2026\\mars/liste.csv',
+      '../../etc/passwd',
+    ];
+
+    for (const input of inputs) {
+      expect(sanitizeImportFileName(input)).not.toMatch(/[\\/]/);
+    }
+  });
+
+  it('preserves unicode and still falls back for an empty or separator-only name', () => {
+    expect(
+      sanitizeImportFileName('C:\\dossier\\liste des \u00e9tudiants.csv'),
+    ).toBe('liste des \u00e9tudiants.csv');
+    expect(sanitizeImportFileName('\u0000\u0001')).toBe('import');
+    expect(sanitizeImportFileName('/')).toBe('import');
+    expect(sanitizeImportFileName('\\\\')).toBe('import');
+  });
 });
 
 describe('import.service — staging file store', () => {

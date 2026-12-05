@@ -72,5 +72,10 @@
     "prisma": "^7.10.1",
     "supertest": "^7.2.2",
     "vitest": "^4.1.8"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.6"
+    }
   }
 }
