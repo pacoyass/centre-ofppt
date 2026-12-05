@@ -140,11 +140,21 @@ describe("the bundle checker can be pointed at an isolated build", () => {
       output = `${error.stdout ?? ""}${error.stderr ?? ""}`;
     }
 
-    // Either outcome is fine — `.next` may hold a build that passes or one that is
-    // stale — but the default path must be the one under test, never a temp fixture.
-    expect([0, 1]).toContain(status);
+    // Any of three outcomes is valid, and which one depends on the environment
+    // rather than on the code under test: `.next` may hold a passing build (0), a
+    // failing one (1), or no build at all (2). The third case is the CI case — the
+    // frontend job runs `Run Tests` before `Build`, so `.next` does not exist yet —
+    // and asserting only [0, 1] made this suite pass locally (where a dev build is
+    // present) and fail in CI. The property actually worth pinning is that the
+    // default resolves to `.next` and never to a temp fixture, so exit 2 is accepted
+    // and then required to name `.next`.
+    expect([0, 1, 2]).toContain(status);
     expect(output).not.toContain("topos-budget-");
-    expect(output).toMatch(/shared floor \(rootMainFiles\)/);
+    if (status === 2) {
+      expect(output).toContain("No production build found in .next");
+    } else {
+      expect(output).toMatch(/shared floor \(rootMainFiles\)/);
+    }
   });
 });
 
