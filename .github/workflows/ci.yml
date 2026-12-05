@@ -1,5 +1,11 @@
 name: CI
 
+# `actions/checkout@v7` is required because this repository uses the SHA-256 object
+# format. Releases before v6.0.3 could not initialise a SHA-256 repository, so every
+# job died at its first step with exit code 128 and
+# "couldn't find remote ref <commit-sha>" (run 47521175521). v6.0.3 added the fix
+# ("Fix checkout init for SHA-256 repositories"); v7 is the newest release and
+# needs no runner beyond the standard GitHub-hosted ubuntu-latest.
 on:
   push:
     branches: [ main ]
@@ -26,7 +32,7 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -119,7 +125,7 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -200,7 +206,7 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -249,7 +255,7 @@ jobs:
     needs: backend
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build migration image
         working-directory: ./backend
@@ -264,7 +270,7 @@ jobs:
     needs: backend
     
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       
       - name: Setup Node.js
         uses: actions/setup-node@v4
