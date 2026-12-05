@@ -1,0 +1,161 @@
+import { Router } from 'express';
+
+import {
+  authenticate,
+  authorize,
+  requirePermission,
+} from '../../../core/middlewares/auth.middleware.js';
+import { validate } from '../../../core/middlewares/validate.middleware.js';
+import { AssessmentController } from '../controllers/assessment.controller.js';
+import { ResultsController } from '../controllers/results.controller.js';
+import {
+  assessmentParamsSchema,
+  createAssessmentSchema,
+  listAssessmentsSchema,
+  updateAssessmentSchema,
+} from '../schemas/assessment.schemas.js';
+import {
+  listSubmissionsSchema,
+  publishResultsParamsSchema,
+  submissionParamsSchema,
+} from '../schemas/results.schemas.js';
+import questionRoutes from './question.routes.js';
+
+/**
+ * `/api/assessments` — `api_contracts.md` § 3 (Assessments).
+ *
+ * ## The chain
+ *
+ * Every route runs the same three stages, in the same order as the class and
+ * student modules: `authenticate` proves the session, `authorize('TEACHER')`
+ * proves the capability, and `requirePermission` proves the granular grant the
+ * role catalogue already carries (`assessments:read` / `assessments:write`).
+ *
+ * ## Ownership
+ *
+ * No route takes an owner. `AssessmentService` resolves every assessment
+ * through `{ id, teacherId }`, so another teacher's row matches nothing and
+ * answers the same `404` as a missing one.
+ *
+ * ## Not offered
+ *
+ * There is no `DELETE`. An assessment is archived, never deleted: attempts,
+ * results and grade history all reference it, and BR-1.8 forbids hard deletion
+ * of academic records.
+ *
+ * Questions, publishing-to-students, grading and appeals are separate surfaces.
+ * This module owns the assessment record and its lifecycle only.
+ */
+
+const router = Router();
+
+/** Read chain — `assessments:read`. */
+const readChain = [
+  authenticate,
+  authorize('TEACHER'),
+  requirePermission('assessments:read'),
+];
+
+/** Write chain — `assessments:write`. */
+const writeChain = [
+  authenticate,
+  authorize('TEACHER'),
+  requirePermission('assessments:write'),
+];
+
+router.get(
+  '/',
+  readChain,
+  validate(listAssessmentsSchema),
+  AssessmentController.listAssessments,
+);
+
+router.post(
+  '/',
+  writeChain,
+  validate(createAssessmentSchema),
+  AssessmentController.createAssessment,
+);
+
+router.get(
+  '/:assessmentId',
+  readChain,
+  validate(assessmentParamsSchema),
+  AssessmentController.getAssessment,
+);
+
+router.patch(
+  '/:assessmentId',
+  writeChain,
+  validate(updateAssessmentSchema),
+  AssessmentController.updateAssessment,
+);
+
+router.post(
+  '/:assessmentId/publish',
+  writeChain,
+  validate(assessmentParamsSchema),
+  AssessmentController.publishAssessment,
+);
+
+router.post(
+  '/:assessmentId/close',
+  writeChain,
+  validate(assessmentParamsSchema),
+  AssessmentController.closeAssessment,
+);
+
+router.post(
+  '/:assessmentId/archive',
+  writeChain,
+  validate(assessmentParamsSchema),
+  AssessmentController.archiveAssessment,
+);
+
+/**
+ * Results review and publication — `api_contracts.md` § 7.
+ *
+ * Both reads are `assessments:read` (reviewing is part of reading an
+ * assessment); publication is `assessments:write`, the approved mapping for
+ * `publish-results` (A-1-d, 2026-11-02). Ownership is a predicate inside
+ * `ResultsService`, so another teacher's assessment answers the same `404` a
+ * missing one does.
+ *
+ * Publication takes no body: it publishes what is stored, and the response
+ * reports how many results became visible.
+ */
+router.get(
+  '/:assessmentId/submissions',
+  readChain,
+  validate(listSubmissionsSchema),
+  ResultsController.listSubmissions,
+);
+
+router.get(
+  '/:assessmentId/attempts/:attemptId',
+  readChain,
+  validate(submissionParamsSchema),
+  ResultsController.getSubmission,
+);
+
+router.post(
+  '/:assessmentId/versions/:versionId/publish-results',
+  writeChain,
+  validate(publishResultsParamsSchema),
+  ResultsController.publishResults,
+);
+
+/**
+ * Draft content. `mergeParams` inside the sub-router carries `:assessmentId`
+ * down, so questions are addressed by the assessment they belong to.
+ */
+router.use('/:assessmentId/draft/questions', questionRoutes);
+
+router.post(
+  '/:assessmentId/restore',
+  writeChain,
+  validate(assessmentParamsSchema),
+  AssessmentController.restoreAssessment,
+);
+
+export default router;

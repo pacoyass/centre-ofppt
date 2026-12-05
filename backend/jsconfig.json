@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "target": "ES2022",
+    "checkJs": false,
+    "paths": {
+      "#config/*": ["./src/core/config/*"],
+      "#middlewares/*": ["./src/core/middlewares/*"],
+      "#utils/*": ["./src/core/utils/*"],
+      "#errors/*": ["./src/core/errors/*"]
+    }
+  },
+  "exclude": ["node_modules", "dist"]
+}

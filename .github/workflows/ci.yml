@@ -1,0 +1,306 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: express-app
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./backend
+        run: npm ci
+
+      - name: Generate ephemeral CI test secrets
+        working-directory: ./backend
+        run: node scripts/generate-ci-test-env.mjs
+
+      - name: Audit production dependencies
+        working-directory: ./backend
+        run: npm audit --omit=dev --audit-level=moderate
+
+      - name: Generate Prisma Client
+        working-directory: ./backend
+        run: npx prisma generate --config ./prisma.config.js
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/express-app
+
+      - name: Apply migrations
+        working-directory: ./backend
+        run: npx prisma migrate deploy --config ./prisma.config.js
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/express-app
+
+      - name: Run Lint
+        working-directory: ./backend
+        run: npm run lint
+
+      - name: Run Tests
+        working-directory: ./backend
+        run: npm run test
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/express-app
+          TOKEN_ISSUER: ci-test-issuer
+          TOKEN_AUDIENCE: ci-test-audience
+          SMTP_USER: 'test@example.com'
+          SMTP_PASS: 'test-pass'
+          NODE_ENV: test
+          REDIS_REQUIRED: 'false'
+          # Also excluded here, so the destructive file executes in exactly ONE job —
+          # `a1h-role-seed` below, on its own database. This job has no zero-skip
+          # assertion (it is memory mode, where the Redis suites legitimately skip).
+          VITEST_EXCLUDE_A1H: '1'
+
+      - name: Build
+        working-directory: ./backend
+        run: npm run build
+
+  backend-redis:
+    runs-on: ubuntu-latest
+
+    services:
+      # Dedicated, ephemeral PostgreSQL for THIS job only.
+      #
+      # Created per run, no volume, reachable only from the runner, with a database
+      # name that exists nowhere else in this repository. `A1H_DISPOSABLE_DB` is
+      # deliberately NOT set here: the destructive role-seed suite is excluded from
+      # this invocation (the test step sets `VITEST_EXCLUDE_A1H=1`) and runs in its
+      # own job, so the parallel suite never needs the flag. Never point this job at
+      # a real database.
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: topos_ci_disposable
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6399:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./backend
+        run: npm ci
+
+      - name: Generate ephemeral CI test secrets
+        working-directory: ./backend
+        run: node scripts/generate-ci-test-env.mjs
+
+      - name: Generate Prisma Client
+        working-directory: ./backend
+        run: npx prisma generate --config ./prisma.config.js
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/topos_ci_disposable
+
+      - name: Apply migrations
+        working-directory: ./backend
+        run: npx prisma migrate deploy --config ./prisma.config.js
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/topos_ci_disposable
+
+      - name: Run full test suite in Redis mode
+        working-directory: ./backend
+        run: mkdir -p reports && npm run test -- --reporter=default --reporter=json --outputFile=reports/vitest-redis.json
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/topos_ci_disposable
+          TOKEN_ISSUER: ci-test-issuer
+          TOKEN_AUDIENCE: ci-test-audience
+          SMTP_USER: 'test@example.com'
+          SMTP_PASS: 'test-pass'
+          NODE_ENV: test
+          REDIS_URL: redis://127.0.0.1:6399
+          # Excludes ONLY src/__tests__/a1h-role-seed.test.js (see vitest.config.js).
+          # That file is the destructive one and runs in the `a1h-role-seed` job
+          # below against its own database, so this suite keeps its Redis zero-skip
+          # assertion without ever touching a database that a destructive test writes.
+          VITEST_EXCLUDE_A1H: '1'
+
+      - name: Assert Redis-dependent tests executed (no silent skips)
+        working-directory: ./backend
+        run: node scripts/assert-redis-tests-ran.mjs reports/vitest-redis.json
+
+  # The destructive role-seed suite, isolated from the suite above.
+  #
+  # `src/__tests__/a1h-role-seed.test.js` spawns the role-seed CLI and DELETES users,
+  # audit rows and refresh tokens, so it gets its own freshly provisioned database and
+  # its own job. `A1H_DISPOSABLE_DB=1` is scoped to this single invocation — never to
+  # the shared Redis-mode suite above, and never to a `.env`, a shell profile or a
+  # package script.
+  #
+  # No Redis here, on purpose: the file uses a raw `pg` Client against DATABASE_URL
+  # (`:16`) and the seed CLIs require only DATABASE_URL, so Redis 6399 stays the main
+  # suite's concern. Never point this job at the main job's database, a secret
+  # database, development or production.
+  a1h-role-seed:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: topos_ci_a1h
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./backend
+        run: npm ci
+
+      - name: Generate ephemeral CI test secrets
+        working-directory: ./backend
+        run: node scripts/generate-ci-test-env.mjs
+
+      - name: Generate Prisma Client
+        working-directory: ./backend
+        run: npx prisma generate --config ./prisma.config.js
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/topos_ci_a1h
+
+      - name: Apply migrations
+        working-directory: ./backend
+        run: npx prisma migrate deploy --config ./prisma.config.js
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/topos_ci_a1h
+
+      - name: Run the destructive role-seed suite on its own disposable database
+        working-directory: ./backend
+        run: npm run test -- src/__tests__/a1h-role-seed.test.js
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/topos_ci_a1h
+          TOKEN_ISSUER: ci-test-issuer
+          TOKEN_AUDIENCE: ci-test-audience
+          SMTP_USER: 'test@example.com'
+          SMTP_PASS: 'test-pass'
+          NODE_ENV: test
+          REDIS_REQUIRED: 'false'
+          # The only place this flag is set in the whole repository. Valid solely
+          # because DATABASE_URL above is this job's own per-run database.
+          A1H_DISPOSABLE_DB: '1'
+
+  migration-image:
+    runs-on: ubuntu-latest
+    needs: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build migration image
+        working-directory: ./backend
+        run: docker build -f Dockerfile.migrate -t app-migrate:ci .
+
+      - name: Verify migration image against disposable PostgreSQL
+        working-directory: ./backend
+        run: bash scripts/verify-migration-image.sh
+
+  frontend:
+    runs-on: ubuntu-latest
+    needs: backend
+    
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Audit production dependencies
+        working-directory: ./frontend
+        run: npm audit --omit=dev --audit-level=moderate
+
+      - name: Run Lint
+        working-directory: ./frontend
+        run: npm run lint
+
+      - name: Run Tests
+        working-directory: ./frontend
+        run: npm run test
+
+      - name: Build
+        working-directory: ./frontend
+        run: npm run build
+        env:
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+          NEXT_PUBLIC_API_URL: http://localhost:5000/api
+          NEXT_PUBLIC_PLATFORM_URL: http://localhost:3000
+          NEXT_PUBLIC_PLATFORM_DOMAIN: localhost:3000
+
+      # Fails when a heavy library (gsap/lenis, framer-motion) leaks back into the
+      # shared layout, or when the shared framework floor grows. Baseline lives in
+      # frontend/.bundle-budget.json; refresh it deliberately with `npm run bundle:baseline`.
+      - name: Check bundle budget
+        working-directory: ./frontend
+        run: npm run bundle:check

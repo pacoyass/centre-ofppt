@@ -1,0 +1,708 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@plugin "tailwindcss-animate";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Display face — self-hosted so it can be preloaded
+
+   `next/font` emitted no `<link rel="preload" as="font">` for Newsreader in this
+   build (verified: zero font preloads in the served HTML with
+   `experimental.inlineCss` both on and off), so the display face — the LCP
+   element on every page header — was discovered only after the stylesheet
+   parsed. A cold 4x-CPU / Slow-4G trace paid 3,085 ms for it (LCP 6,056 ms
+   cold vs 2,748 ms with the font cached).
+
+   The file is the latin subset Next used to emit; `app/layout.js` preloads the
+   same URL, so the preload and the @font-face resolve to one cached request.
+   Keep the weight range in sync with the variable font (200–800).
+───────────────────────────────────────────────────────────────────────────── */
+@font-face {
+  font-family: "Newsreader";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("/fonts/newsreader-latin.woff2") format("woff2");
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   INK & BONE — Dark (default)
+
+   The semantic layer now *is* the Ink & Bone palette: warm neutral surfaces
+   plus an Oxblood accent. These HSL triplets are the single source of truth
+   consumed as `hsl(var(--x))` by the @theme block below, so every component
+   already written against `bg-card` / `text-foreground` / `border-border`
+   picks up the new language without being edited.
+
+   Values mirror the `--topos-*` tokens declared further down; keep the two in
+   step. Contrast measured against this canvas (#12100e):
+     foreground 17.4:1 · muted-foreground 7.5:1 · destructive 3.5:1
+     primary as a fill with white text 5.7:1 (the previous crimson was 3.9:1)
+───────────────────────────────────────────────────────────────────────────── */
+:root {
+  color-scheme: dark;
+
+  --background: 30 13% 6.3%; /* #12100e — canvas                     */
+  --foreground: 60 5% 95.9%; /* #f5f5f4 — ink                        */
+
+  --card: 30 13% 9%; /* #1a1714 — surface                    */
+  --card-foreground: 60 5% 95.9%;
+
+  --popover: 30 13% 11.8%; /* #221e1a — raised                     */
+  --popover-foreground: 60 5% 95.9%;
+
+  --primary: 9 58% 43.7%; /* #b0432f — oxblood                    */
+  --primary-foreground: 0 0% 100%;
+
+  --secondary: 30 13% 11.8%; /* #221e1a — raised chip                */
+  --secondary-foreground: 60 5% 95.9%;
+
+  --muted: 20 14% 4.1%; /* #0c0a09 — sunken well                */
+  --muted-foreground: 24 5% 63.9%; /* #a8a29e — ink-muted                  */
+
+  --accent: 30 13% 11.8%; /* #221e1a — hover, warm not red        */
+  --accent-foreground: 60 5% 95.9%;
+
+  --destructive: 5 51% 46.7%; /* #b4453a — danger                     */
+  --destructive-foreground: 0 0% 100%;
+
+  --border: 33 11% 15.5%; /* #2c2823 — line                       */
+  --input: 33 11% 15.5%;
+  --ring: 11 53.5% 50.2%; /* #c4563c — brand-strong, focus        */
+
+  --radius: 0.5rem; /* 8px — Ink & Bone base step           */
+
+  --primary-rgb: 176 67 47; /* Matches hsl(9 58% 43.7%) in RGB      */
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   INK & BONE — Light
+
+   Same language, inverted: a warm paper canvas instead of a warm black one.
+   Chips and wells move *darker* than the surface here, because a chip must
+   contrast with whatever sits beneath it.
+   Contrast measured against this canvas (#f5f1ea):
+     foreground 15.5:1 · muted-foreground 6.8:1 · primary 6.8:1
+     primary as a fill with white text 7.6:1 · destructive 7.5:1
+───────────────────────────────────────────────────────────────────────────── */
+.light {
+  color-scheme: light;
+
+  --background: 38 35% 93.9%; /* #f5f1ea — canvas                     */
+  --foreground: 24 10% 10%; /* #1c1917 — ink                        */
+
+  --card: 40 50% 97.6%; /* #fcfaf6 — surface                    */
+  --card-foreground: 24 10% 10%;
+
+  --popover: 0 0% 100%; /* #ffffff — raised                     */
+  --popover-foreground: 24 10% 10%;
+
+  --primary: 1 52.3% 38.6%; /* #96302f — oxblood                    */
+  --primary-foreground: 0 0% 100%;
+
+  --secondary: 37 31% 89.8%; /* #ede7dd — sunken chip                */
+  --secondary-foreground: 24 10% 10%;
+
+  --muted: 37 31% 89.8%; /* #ede7dd — sunken well                */
+  --muted-foreground: 33 5% 32.4%; /* #57534e — ink-muted                  */
+
+  --accent: 37 31% 89.8%; /* #ede7dd — hover, warm not red        */
+  --accent-foreground: 24 10% 10%;
+
+  --destructive: 4 61% 34.5%; /* #8e2a22 — danger                     */
+  --destructive-foreground: 0 0% 100%;
+
+  --border: 36 27% 85.5%; /* #e4dcd0 — line                       */
+  --input: 36 27% 85.5%;
+  --ring: 1 52.3% 38.6%; /* #96302f — focus                      */
+
+  --primary-rgb: 150 48 47;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   TAILWIND THEME TOKENS
+───────────────────────────────────────────────────────────────────────────── */
+@theme {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  /* Radius utilities now resolve onto four of the five approved steps, so
+     `rounded-sm|md|lg` and the `rounded-xl|2xl|3xl` that Tailwind ships by
+     default can no longer drift into arbitrary values. `rounded-full` stays
+     a true pill and `rounded-none` stays sharp for flush controls. */
+  --radius-sm: var(--topos-radius-1); /*  4px */
+  --radius-md: var(--topos-radius-2); /*  8px */
+  --radius-lg: var(--topos-radius-3); /* 12px */
+  --radius-xl: var(--topos-radius-3); /* 12px */
+  --radius-2xl: var(--topos-radius-4); /* 16px */
+  --radius-3xl: var(--topos-radius-4); /* 16px */
+
+  /* ───────────────────────────────────────────────────────────────────────────
+     TOPOS design-token registration (Phase 0)
+
+     Publishes the `--topos-*` layer defined below as Tailwind utilities:
+       bg-topos-surface · text-topos-ink-muted · border-topos-line
+       rounded-topos-3 · shadow-topos-2 · font-topos-display
+       max-w-topos-reading · ease-topos
+
+     Purely additive. No existing key, token or utility is redefined, so the
+     current rendered UI is unchanged until a component opts in.
+  ─────────────────────────────────────────────────────────────────────────── */
+  --color-topos-canvas: var(--topos-canvas);
+  --color-topos-surface: var(--topos-surface);
+  --color-topos-surface-raised: var(--topos-surface-raised);
+  --color-topos-surface-sunken: var(--topos-surface-sunken);
+
+  --color-topos-ink: var(--topos-ink);
+  --color-topos-ink-muted: var(--topos-ink-muted);
+  --color-topos-ink-subtle: var(--topos-ink-subtle);
+
+  --color-topos-brand: var(--topos-brand);
+  --color-topos-brand-strong: var(--topos-brand-strong);
+  --color-topos-brand-soft: var(--topos-brand-soft);
+  --color-topos-on-brand: var(--topos-on-brand);
+  /* Brand-as-text is registered separately from the brand fill. See the note in
+     the `:root` layer: one value cannot serve both roles in dark mode. */
+  --color-topos-brand-text: var(--topos-brand-text);
+  --color-topos-brand-text-strong: var(--topos-brand-text-strong);
+
+  --color-topos-success: var(--topos-success);
+  --color-topos-success-soft: var(--topos-success-soft);
+  --color-topos-warning: var(--topos-warning);
+  --color-topos-warning-soft: var(--topos-warning-soft);
+  --color-topos-danger: var(--topos-danger);
+  --color-topos-danger-soft: var(--topos-danger-soft);
+  --color-topos-info: var(--topos-info);
+  --color-topos-info-soft: var(--topos-info-soft);
+
+  --color-topos-line: var(--topos-line);
+  --color-topos-line-strong: var(--topos-line-strong);
+  --color-topos-focus: var(--topos-focus-ring);
+
+  --radius-topos-1: var(--topos-radius-1);
+  --radius-topos-2: var(--topos-radius-2);
+  --radius-topos-3: var(--topos-radius-3);
+  --radius-topos-4: var(--topos-radius-4);
+  --radius-topos-pill: var(--topos-radius-pill);
+
+  --shadow-topos-1: var(--topos-elevation-1);
+  --shadow-topos-2: var(--topos-elevation-2);
+  --shadow-topos-3: var(--topos-elevation-3);
+  --shadow-topos-4: var(--topos-elevation-4);
+
+  --font-topos-display: var(--topos-font-display);
+  --font-topos-sans: var(--topos-font-sans);
+  --font-topos-mono: var(--topos-font-mono);
+
+  --container-topos-reading: var(--topos-width-reading);
+  --container-topos-wide: var(--topos-width-wide);
+  --container-topos-prose: var(--topos-width-prose);
+
+  --ease-topos: var(--topos-ease-standard);
+  --ease-topos-exit: var(--topos-ease-exit);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   TOPOS DESIGN TOKENS — "Ink & Bone" (Phase 0)
+
+   A dedicated, namespaced token layer that COEXISTS with the CRIMSON NOIR
+   variables above. Nothing here redefines an existing `--background`,
+   `--primary`, `--radius`, … token, so the current rendered UI is unchanged
+   until a component opts in by using a `topos-*` utility or `var(--topos-*)`.
+
+   Registered as Tailwind utilities in the @theme block above.
+   Theme-varying tokens are defined in BOTH themes below; theme-independent
+   tokens (radius, elevation geometry is theme-specific, motion, layout) are
+   declared once in `:root` and inherited by `.light`.
+───────────────────────────────────────────────────────────────────────────── */
+:root {
+  /* Canvas and surfaces — warm neutrals, never pure black ───────────────── */
+  --topos-canvas: #12100e;
+  --topos-surface: #1a1714;
+  --topos-surface-raised: #221e1a;
+  --topos-surface-sunken: #0c0a09;
+
+  /* Text — three steps only, all >= 4.5:1 on the canvas ─────────────────── */
+  --topos-ink: #f5f5f4;
+  --topos-ink-muted: #a8a29e;
+  /* Was #78716c, which measured 3.72:1 on a surface — below AA for the
+     11-12px meta text (timestamps, counts) this step is used for.
+     #8a837d measures 4.78:1 on surface / 5.09:1 on canvas and still reads
+     clearly quieter than --topos-ink-muted (7.08:1). */
+  --topos-ink-subtle: #8a837d;
+
+  /* Brand — oxblood, saturation held below the 80% ceiling ──────────────── */
+  --topos-brand: #b0432f; /* filled surface: 5.69:1 with white text  */
+  --topos-brand-strong: #c4563c; /* ring / icon / focus: 4.29:1 on canvas  */
+  --topos-on-brand: #ffffff; /* foreground for the filled surface      */
+  --topos-brand-soft: color-mix(
+    in oklab,
+    var(--topos-brand) 18%,
+    var(--topos-surface)
+  );
+
+  /* Brand-as-TEXT is a separate token from the brand fill on purpose. A single
+     value cannot serve both roles in dark mode: the fill #b0432f is 5.69:1 with
+     white (correct for a button) but only 3.34:1 as text on the canvas, while
+     every text-safe tone drops white-on-fill below AA. So:
+       --topos-brand        -> use as a BACKGROUND, pair with --topos-on-brand
+       --topos-brand-text   -> use as a FOREGROUND (links, inline emphasis)
+       --topos-brand-strong -> ring/icon only, never small body text
+     Ratios are asserted in __tests__/contrast.test.js. */
+  --topos-brand-text: #d0765a; /* 5.06:1 worst case, on surface-raised */
+  --topos-brand-text-strong: #de9473; /* 6.77:1 — hover / emphasis      */
+
+  /* Status ──────────────────────────────────────────────────────────────── */
+  /* These four are only ever used as TEXT, as a low-alpha border, or as an
+     8px dot — never as a solid fill behind white text (verified by grep). So
+     each value is tuned to clear 4.5:1 on --topos-surface, which is what status
+     text actually sits on. --topos-danger was #b4453a and measured only
+     3.27:1 on a surface; #d3645a measures 4.88:1. */
+  --topos-success: #5c8f72; /* 4.78:1 on surface */
+  --topos-warning: #b07c33; /* 4.91:1 on surface */
+  --topos-danger: #d3645a; /* 4.88:1 on surface (was #b4453a / 3.27:1) */
+  --topos-info: #5b87a6; /* 4.64:1 on surface */
+  --topos-success-soft: color-mix(
+    in oklab,
+    var(--topos-success) 18%,
+    var(--topos-surface)
+  );
+  --topos-warning-soft: color-mix(
+    in oklab,
+    var(--topos-warning) 18%,
+    var(--topos-surface)
+  );
+  --topos-danger-soft: color-mix(
+    in oklab,
+    var(--topos-danger) 18%,
+    var(--topos-surface)
+  );
+  --topos-info-soft: color-mix(
+    in oklab,
+    var(--topos-info) 18%,
+    var(--topos-surface)
+  );
+
+  /* Lines ───────────────────────────────────────────────────────────────── */
+  --topos-line: #2c2823;
+  --topos-line-strong: #403a33;
+
+  /* Elevation — one light source, warm-tinted, ambient + key + top hairline */
+  --topos-elevation-1:
+    0 1px 2px rgb(0 0 0 / 0.5), 0 1px 1px rgb(0 0 0 / 0.35),
+    inset 0 1px 0 rgb(255 255 255 / 0.045);
+  --topos-elevation-2:
+    0 2px 6px rgb(0 0 0 / 0.55), 0 1px 2px rgb(0 0 0 / 0.4),
+    inset 0 1px 0 rgb(255 255 255 / 0.045);
+  --topos-elevation-3:
+    0 6px 16px rgb(0 0 0 / 0.6), 0 2px 4px rgb(0 0 0 / 0.45),
+    inset 0 1px 0 rgb(255 255 255 / 0.045);
+  --topos-elevation-4:
+    0 16px 40px rgb(0 0 0 / 0.65), 0 4px 10px rgb(0 0 0 / 0.5),
+    inset 0 1px 0 rgb(255 255 255 / 0.045);
+  --topos-highlight: inset 0 1px 0 rgb(255 255 255 / 0.045);
+
+  /* Focus ───────────────────────────────────────────────────────────────── */
+  --topos-focus-ring: var(--topos-brand-strong);
+  --topos-focus-ring-offset: var(--topos-canvas);
+  --topos-focus-ring-width: 2px;
+
+  /* Radius — five levels, no others ─────────────────────────────────────── */
+  --topos-radius-1: 4px;
+  --topos-radius-2: 8px;
+  --topos-radius-3: 12px;
+  --topos-radius-4: 16px;
+  --topos-radius-pill: 9999px;
+
+  /* Typography ──────────────────────────────────────────────────────────── */
+  --topos-font-display: "Newsreader", Georgia, "Times New Roman", serif;
+  --topos-font-sans:
+    var(--font-geist-sans, ui-sans-serif), ui-sans-serif, system-ui,
+    -apple-system, "Segoe UI", sans-serif;
+  --topos-font-mono:
+    var(--font-geist-mono, ui-monospace), ui-monospace, SFMono-Regular, Menlo,
+    Consolas, monospace;
+
+  /* Motion ──────────────────────────────────────────────────────────────── */
+  --topos-duration-micro: 120ms;
+  --topos-duration-enter: 200ms;
+  --topos-duration-page: 320ms;
+  --topos-ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --topos-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Content widths ──────────────────────────────────────────────────────── */
+  --topos-width-reading: 75rem; /* 1200px — forms, settings, prose pages   */
+  --topos-width-wide: 100rem; /* 1600px — collections and data tables    */
+  --topos-width-prose: 68ch; /* legal and long-form reading measure     */
+
+  /* Spacing references — 4px base ───────────────────────────────────────── */
+  --topos-space-1: 0.25rem; /*  4px */
+  --topos-space-2: 0.5rem; /*  8px */
+  --topos-space-3: 0.75rem; /* 12px */
+  --topos-space-4: 1rem; /* 16px */
+  --topos-space-5: 1.5rem; /* 24px */
+  --topos-space-6: 2rem; /* 32px */
+  --topos-space-7: 3rem; /* 48px */
+  --topos-space-8: 4rem; /* 64px */
+  --topos-rhythm-section: var(--topos-space-6);
+
+  /* Shell metrics — reserved for the Phase 2 shell unification ──────────── */
+  --topos-rail-width: 4rem; /*  64px */
+  --topos-nav-width: 15.5rem; /* 248px */
+  --topos-topbar-height: 3.5rem; /*  56px */
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   TOPOS DESIGN TOKENS — light theme
+───────────────────────────────────────────────────────────────────────────── */
+.light {
+  /* Canvas and surfaces */
+  --topos-canvas: #f5f1ea;
+  --topos-surface: #fcfaf6;
+  --topos-surface-raised: #ffffff;
+  --topos-surface-sunken: #ede7dd;
+
+  /* Text */
+  --topos-ink: #1c1917;
+  --topos-ink-muted: #57534e;
+  /* Was #78716c, which measured 4.26:1 on the light canvas — below AA for the
+     12px uppercase eyebrows and meta text this step is used for (the dark
+     theme's value was corrected for the same reason). #6b6560 measures
+     5.10:1 on canvas / 5.51:1 on surface / 4.67:1 on sunken and still reads
+     quieter than --topos-ink-muted (6.78:1). */
+  --topos-ink-subtle: #6b6560;
+
+  /* Brand */
+  --topos-brand: #96302f; /* filled surface: 7.61:1 with white text  */
+  --topos-brand-strong: #7a1f22; /* ring / icon / focus                    */
+  --topos-on-brand: #ffffff;
+  /* In light mode the fill is already text-safe, so brand-text matches it —
+     but it stays a distinct token so a future change to the fill cannot
+     silently break link contrast. */
+  --topos-brand-text: #96302f; /* 6.19:1 worst case, on surface-sunken */
+  --topos-brand-text-strong: #7a1f22; /* 8.34:1 — hover / emphasis      */
+  --topos-brand-soft: color-mix(
+    in oklab,
+    var(--topos-brand) 10%,
+    var(--topos-surface)
+  );
+
+  /* Status */
+  --topos-success: #3f6f52;
+  --topos-warning: #8a5a20;
+  --topos-danger: #8e2a22;
+  --topos-info: #2f5a78;
+  --topos-success-soft: color-mix(
+    in oklab,
+    var(--topos-success) 10%,
+    var(--topos-surface)
+  );
+  --topos-warning-soft: color-mix(
+    in oklab,
+    var(--topos-warning) 12%,
+    var(--topos-surface)
+  );
+  --topos-danger-soft: color-mix(
+    in oklab,
+    var(--topos-danger) 10%,
+    var(--topos-surface)
+  );
+  --topos-info-soft: color-mix(
+    in oklab,
+    var(--topos-info) 10%,
+    var(--topos-surface)
+  );
+
+  /* Lines */
+  --topos-line: #e4dcd0;
+  --topos-line-strong: #cfc4b4;
+
+  /* Elevation — same light source, warm-tinted to the canvas hue */
+  --topos-elevation-1:
+    0 1px 2px rgb(60 42 28 / 0.06), 0 1px 1px rgb(60 42 28 / 0.04),
+    inset 0 1px 0 rgb(255 255 255 / 0.72);
+  --topos-elevation-2:
+    0 2px 6px rgb(60 42 28 / 0.08), 0 1px 2px rgb(60 42 28 / 0.05),
+    inset 0 1px 0 rgb(255 255 255 / 0.72);
+  --topos-elevation-3:
+    0 6px 16px rgb(60 42 28 / 0.1), 0 2px 4px rgb(60 42 28 / 0.06),
+    inset 0 1px 0 rgb(255 255 255 / 0.72);
+  --topos-elevation-4:
+    0 16px 40px rgb(60 42 28 / 0.14), 0 4px 10px rgb(60 42 28 / 0.08),
+    inset 0 1px 0 rgb(255 255 255 / 0.72);
+  --topos-highlight: inset 0 1px 0 rgb(255 255 255 / 0.72);
+
+  /* Focus */
+  --topos-focus-ring: var(--topos-brand);
+  --topos-focus-ring-offset: var(--topos-canvas);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   BASE RESET
+───────────────────────────────────────────────────────────────────────────── */
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+    @apply antialiased;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   LENIS SMOOTH SCROLL
+───────────────────────────────────────────────────────────────────────────── */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+.lenis.lenis-scrolling iframe {
+  pointer-events: none;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   AUTH FIELDS — a focus ring that survives forced-colors
+
+   Two attempts were measured in Chrome before this one worked, and the reason is
+   worth keeping:
+
+   1. Tailwind's `focus-within:outline-2` expands to
+      `outline-style: var(--tw-outline-style)`, which computed to `none` here.
+   2. A plain `outline: 2px solid …` on the **wrapper** also computed to `none`
+      under `forced-colors: active` — because the wrapper is not itself the
+      focused element. **Chrome suppresses an author outline on an ancestor that
+      merely contains focus**; only the focused element keeps one.
+
+   So the ring is painted on the **input** (`:focus-visible`), which is the real
+   focus target, and the wrapper keeps the border/brand change for everyone else.
+   The shorthand sets a concrete style; forced-colors repaints the colour.
+───────────────────────────────────────────────────────────────────────────── */
+.topos-auth-input:focus-visible {
+  outline: 2px solid var(--topos-focus);
+  outline-offset: 2px;
+}
+
+/* The wrapper deliberately paints no outline: see the note above. It only lifts
+   its own border to the brand colour while it contains focus. */
+.topos-auth-field:focus-within {
+  border-color: var(--topos-brand);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   CONSOLE CHARTS — token colours for Recharts
+
+   Recharts writes `stroke`, `fill` and `stop-color` as SVG **attributes**, and a
+   presentation attribute cannot take a `var()` value, so a chart cannot be
+   coloured by passing token names through props. It was therefore the one place
+   in the tree carrying colour literals — including a hardcoded indigo `#6366f1`
+   and `rgba(255,255,255,…)` gridlines that vanish in light mode.
+
+   These rules colour the rendered SVG from the token layer instead. Recharts'
+   structural class names are stable across the versions this project installs.
+   The chart is quiet by design: the single data series is the brand ink and every
+   axis stays on the muted ink, so the 10% accent is still spent on actions rather
+   than on decoration.
+───────────────────────────────────────────────────────────────────────────── */
+.topos-chart {
+  color: var(--topos-ink-subtle);
+}
+
+.topos-chart .recharts-cartesian-grid line,
+.topos-chart .recharts-cartesian-axis-line,
+.topos-chart .recharts-cartesian-axis-tick-line {
+  stroke: var(--topos-line);
+  stroke-opacity: 1;
+}
+
+.topos-chart .recharts-cartesian-axis-tick-value {
+  fill: var(--topos-ink-subtle);
+  font-size: 10px;
+}
+
+/* The area's own fill carries the series; the curve on top gives it an edge. */
+.topos-chart .recharts-area-area {
+  fill: var(--topos-brand);
+  fill-opacity: 0.14;
+  stroke: none;
+}
+
+.topos-chart .recharts-area-curve {
+  stroke: var(--topos-brand);
+  fill: none;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   THE HERO LATTICE — CSS 3D, no 3D library
+
+   The project has no `three` / `@react-three/*`; this is the depth the hero gets
+   from what is installed. One plane, tilted on X so the network topology is seen
+   at an angle, turning slowly around Z. Both transforms are on `transform`, so
+   the compositor can take them: no layout, no paint per frame.
+
+   The tilt lives here rather than in the component's class list so it can be
+   switched off in one place — see the reduced-motion block immediately after.
+───────────────────────────────────────────────────────────────────────────── */
+.topos-lattice-stage {
+  /* `perspective` is what makes the rotation read as depth rather than as a
+     squash. Focal length chosen so the near edge is ~1.15x the far edge: enough
+     foreshortening to be obvious, little enough that the links stay legible. */
+  perspective: 1400px;
+  perspective-origin: 55% 45%;
+}
+
+.topos-lattice-plane[data-ready="true"] {
+  transform: rotateX(58deg) rotateZ(-14deg);
+  animation: topos-lattice-drift 44s linear infinite;
+  /* Keeps the far edge from being clipped by the stage box. */
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+@keyframes topos-lattice-drift {
+  from {
+    transform: rotateX(58deg) rotateZ(-14deg);
+  }
+  to {
+    transform: rotateX(58deg) rotateZ(346deg);
+  }
+}
+
+/* The reader asked for stillness: keep the composition, drop the movement.
+   `animation: none` is deliberate — the global reduce rule above collapses
+   durations, and a 0.01ms loop would still spin the plane every frame. */
+@media (prefers-reduced-motion: reduce) {
+  .topos-lattice-plane[data-ready="true"] {
+    animation: none;
+    will-change: auto;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   REDUCED MOTION
+───────────────────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   ANIMATIONS
+───────────────────────────────────────────────────────────────────────────── */
+@keyframes scan-line {
+  0% {
+    top: -2px;
+  }
+  100% {
+    top: 100%;
+  }
+}
+
+@keyframes pulse-glow {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 0.8;
+  }
+}
+
+@keyframes grid-shift {
+  0% {
+    transform: translate(0, 0);
+  }
+  100% {
+    transform: translate(-24px, -24px);
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   LIGHT MODE FIXES
+───────────────────────────────────────────────────────────────────────────── */
+.light .text-muted-foreground\/5 {
+  color: hsl(var(--muted-foreground) / 0.45);
+}
+.light .text-muted-foreground\/10 {
+  color: hsl(var(--muted-foreground) / 0.55);
+}
+.light .text-muted-foreground\/20 {
+  color: hsl(var(--muted-foreground) / 0.65);
+}
+.light .text-muted-foreground\/30 {
+  color: hsl(var(--muted-foreground) / 0.75);
+}
+.light .text-muted-foreground\/40 {
+  color: hsl(var(--muted-foreground) / 0.85);
+}
+.light .border-white\/5 {
+  border-color: hsl(var(--border));
+}
+.light .border-white\/10 {
+  border-color: hsl(var(--border));
+}
+.light .bg-white\/5 {
+  background-color: hsl(var(--input));
+}
+.light .bg-white\/10 {
+  background-color: hsl(var(--secondary));
+}
+.light .bg-black\/20 {
+  background-color: hsl(var(--secondary) / 0.6);
+}
+.light input::placeholder,
+.light textarea::placeholder {
+  color: hsl(var(--muted-foreground) / 0.5);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   UTILITIES
+───────────────────────────────────────────────────────────────────────────── */
+@layer utilities {
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}

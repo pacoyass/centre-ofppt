@@ -1,0 +1,22 @@
+# Environment
+.env
+.env.local
+.env.production
+
+# Logs
+logs/
+*.log
+
+# Dependencies
+node_modules/
+
+# Prisma ORM 7: nothing Prisma-related is ignored.
+# `prisma/schema.prisma` is the single schema source and `prisma/migrations/` holds
+# the append-only migration history; both are committed. The generated client lives
+# inside `node_modules/.prisma/client` and is therefore already ignored above.
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo

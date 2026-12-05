@@ -1,0 +1,144 @@
+# Production stack for one VPS.
+#
+#   docker compose -f docker-compose.prod.yml build
+#   docker compose -f docker-compose.prod.yml run --rm migrate
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# This file is separate from docker-compose.yml on purpose: the development file
+# publishes Postgres and Redis on 127.0.0.1 for local tools. In production only
+# nginx publishes a port; every other service is reachable only on the compose
+# network, by service name.
+#
+# ${...} interpolation reads .env from this directory (see docs/deployment/DEPLOY.md).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: app-starter
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d app-starter"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # 256 MB cap so a runaway key space can never take the box down.
+    #
+    # `noeviction`, not `allkeys-lru`. This instance carries the BullMQ
+    # notification queue as well as the rate-limit counters, and BullMQ requires
+    # that its data is never evicted: it checks the policy on connect and warns
+    # when it is anything else (bullmq 5.78, `redis-connection.js:483`). Under
+    # LRU, memory pressure would discard a queued notification and no error
+    # would appear anywhere - a reminder that simply never arrives, with the
+    # queue record gone too. The cap still protects the box: with `noeviction`
+    # writes fail visibly instead of data being dropped silently.
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # One-shot migration job. The runtime image has no Prisma CLI by design, so
+  # migrations are always this separate run, never on boot.
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.migrate
+    profiles: ["migrate"]
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/app-starter
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # Local values first (SENTRY_DSN, SMTP_*, PASETO keys, AUTH_PEPPER, ...),
+    # then the values this topology owns. Anything listed under `environment`
+    # wins over the file, so the same backend/.env cannot point the API at
+    # localhost in production.
+    env_file:
+      - ./backend/.env
+    environment:
+      NODE_ENV: production
+      PORT: "5000"
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/app-starter
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      REDIS_REQUIRED: "true"
+      APP_URL: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in .env}
+      CORS_ORIGIN: ${PUBLIC_ORIGIN}
+      # Exactly one proxy: the nginx container below.
+      TRUST_PROXY: "1"
+      ENABLE_TEST_ROUTES: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # The only mutable state outside Postgres: uploaded avatars and attachments.
+    volumes:
+      - uploads:/app/public/uploads
+      - logs:/app/logs
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      # NEXT_PUBLIC_* values are inlined into the browser bundle at build time.
+      # Changing the domain requires a rebuild, not a restart.
+      args:
+        NEXT_PUBLIC_API_URL: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in .env}/api
+        NEXT_PUBLIC_APP_URL: ${PUBLIC_ORIGIN}
+      # Stable Server Action key. Must be the same value on every build, or
+      # clients holding the previous build's action ids get decryption errors.
+      secrets:
+        - next_server_actions_key
+    restart: unless-stopped
+    environment:
+      # Read at request time (lib/actions.js, app/api/auth/csrf/route.js), not
+      # inlined at build time, so it stays out of the image and out of git.
+      INTERNAL_ACTION_SECRET: ${INTERNAL_ACTION_SECRET:?set INTERNAL_ACTION_SECRET in .env}
+    depends_on:
+      - backend
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./deploy/letsencrypt:/etc/letsencrypt:ro
+      - ./deploy/certbot-www:/var/www/certbot
+    depends_on:
+      - frontend
+      - backend
+
+volumes:
+  pgdata:
+  uploads:
+  logs:
+
+secrets:
+  next_server_actions_key:
+    file: ./deploy/secrets/next_server_actions_key

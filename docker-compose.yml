@@ -1,0 +1,69 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-development-only}
+      POSTGRES_DB: app-starter
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d app-starter"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # One-shot migration job (Prisma CLI lives only in this image).
+  # Run explicitly: docker compose run --rm migrate
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.migrate
+    profiles: ["migrate"]
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-local-development-only}@postgres:5432/app-starter
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-local-development-only}"]
+    # Docker Desktop restarts a container on its own only when it carries a
+    # restart policy; without one it stays `Exited` after Docker is closed and
+    # reopened, and nothing runs `docker compose up` for you. `unless-stopped`
+    # keeps a deliberate `docker compose stop` stopped.
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-local-development-only}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Disposable Redis for the Redis-mode test suites.
+  #
+  # They probe a hardcoded 127.0.0.1:6399 (`backend/README.md`), so they cannot
+  # share the application's instance above on 6379 - and they connect without a
+  # password, which the `--requirepass` instance refuses. Behind a profile, so
+  # `docker compose up -d` still starts only what the application needs:
+  #
+  #   docker compose --profile test up -d        # then: cd backend && npm test
+  redis-test:
+    image: redis:7-alpine
+    profiles: ["test"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6399:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:

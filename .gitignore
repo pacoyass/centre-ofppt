@@ -1,0 +1,89 @@
+# Environment
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build output
+.next/
+out/
+build/
+dist/
+
+# Coverage
+coverage/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Test & e2e generated artifacts
+backend/reports/
+playwright-report/
+report-data/
+report.zip
+test-results/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local tool config (MCP server definitions may carry API keys)
+.continue/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Prisma generated
+prisma/generated/
+
+# Uploads
+public/uploads/
+
+# Env files
+.env*.local
+
+# Deployment (see docs/deployment/DEPLOY.md) — never commit
+deploy/secrets/
+deploy/letsencrypt/
+deploy/certbot-www/
+deploy/nginx/conf.d/site.conf.bootstrap
+paseto-*.pem
+
+# --- Added for the public publish (2026-12-05) ---
+# Isolated E2E build output (NEXT_DIST_DIR), and the MCP/browser + graph artifacts
+.next-e2e/
+.next-e2e-*/
+.playwright-mcp/
+graphify-out/
+
+# Local tool state (project ids are machine-scoped)
+.freebuff/
+
+# MFA debug screenshots: these can show a TOTP secret or QR payload
+mfa-*.png
+backend/mfa-*.png
+
+# Stray runtime output
+backend/backend_err.txt
+
+# User-uploaded avatars (PII). The earlier `public/uploads/` pattern contains an
+# internal slash, so it is anchored to this file's directory and never matched
+# `backend/public/uploads/` — the files were staged until this rule was added.
+backend/public/uploads/
+
+# Local agent-harness toolkit (agents/rules/scripts/skills/workflows): development
+# tooling for this machine, not application source. AGENTS.md references it, so a
+# reader of the public repo will not find it here — the owner can add it later.
+.agent/

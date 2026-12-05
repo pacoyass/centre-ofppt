@@ -1,0 +1,1132 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                    String              @id @default(uuid())
+  name                  String?
+  email                 String              @unique
+  password              String?
+  // Academic domain: the one-time credential handed to a newly created student.
+  // Only an Argon2id hash is ever stored (never plaintext). A non-null value
+  // means "mandatory first-login setup is still pending" and is cleared the
+  // moment the student sets a permanent password. Ordinary accounts always
+  // carry NULL here, which is what keeps them out of the student onboarding
+  // flow. Nullable so every existing row stays valid without a backfill.
+  temporaryPasswordHash String?
+  phone                 String?
+  isActive              Boolean             @default(false)
+  deviceTrackingEnabled Boolean             @default(true)
+  emailVerified         DateTime?
+  failedLoginAttempts   Int                 @default(0)
+  lockUntil             DateTime?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  deletedAt             DateTime?
+  mfaEnabled            Boolean             @default(false)
+  mfaSecret             String?
+  mfaRecoveryPending    Boolean             @default(false)
+  emailPreferences      Json?               @default("{}")
+  accounts              Account[]
+  activityLogs          ActivityLog[]
+  auditLogs             AuditLog[]
+  authenticators        Authenticator[]
+  blacklistedTokens     BlacklistedToken[]
+  mfaRecoveryCodes      MfaRecoveryCode[]
+  profile               Profile?
+  pushSubscriptions     PushSubscription[]
+  refreshTokens         RefreshToken[]
+  devices               UserDevice[]
+  roleAssignments       UserRoleAssignment[]
+  roleAssignmentsMade   UserRoleAssignment[] @relation("RoleAssignmentAssigner")
+  verificationTokens    VerificationToken[]
+  sentInvitations       TeamInvitation[]
+  notifications         Notification[]
+
+  // -- Academic domain back-relations (add NO columns to "users").
+  // Only AssessmentVersion needs a relation name (two FKs to users); the rest
+  // are named for clarity and to keep future additions unambiguous.
+  studentProfile         StudentProfile?
+  taughtClasses          ClassGroup[]             @relation("ClassTeacher")
+  academicYears          AcademicYear[]           @relation("AcademicYearTeacher")
+  ownedAssessments       Assessment[]             @relation("AssessmentOwner")
+  createdVersions        AssessmentVersion[]      @relation("VersionCreator")
+  publishedVersions      AssessmentVersion[]      @relation("VersionPublisher")
+  assignedVersionClasses AssessmentVersionClass[] @relation("VersionClassAssigner")
+  createdImportBatches   ImportBatch[]            @relation("ImportCreator")
+  createdEnrollments     Enrollment[]             @relation("EnrollmentCreator")
+  modifiedAnswerGrades   AnswerGrade[]            @relation("AnswerGradeModifier")
+  gradeChanges           GradeHistory[]           @relation("GradeActor")
+  decidedAppeals         Appeal[]                 @relation("AppealDecider")
+  appealMessages         AppealMessage[]          @relation("AppealMessageAuthor")
+
+  @@index([email])
+  @@map("users")
+}
+
+model Profile {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  bio       String?
+  avatarUrl String?
+  location  String?
+  website   String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model UserDevice {
+  id          String   @id @default(uuid())
+  userId      String
+  deviceId    String
+  name        String?
+  type        String?
+  os          String?
+  browser     String?
+  lastIp      String?
+  userAgent   String?
+  isTrusted   Boolean  @default(false)
+  fingerprint String?
+  lastLoginAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([userId])
+  @@index([deviceId])
+  @@map("user_devices")
+}
+
+model Account {
+  id                String   @id @default(uuid())
+  userId            String
+  provider          String
+  providerAccountId String
+  type              String
+  access_token      String?
+  refresh_token     String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  createdAt         DateTime @default(now())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@index([provider])
+  @@map("accounts")
+}
+
+model RefreshToken {
+  id          String   @id @default(uuid())
+  tokenHash   String   @unique
+  userId      String
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+  lastUsedAt  DateTime @default(now())
+  userAgent   String?
+  ipAddress   String?
+  fingerprint String?
+  rememberMe  Boolean  @default(false)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model BlacklistedToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  reason    String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("blacklisted_tokens")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  email     String
+  /// AA-3: SHA-256 hex digest of the raw token; raw tokens are never stored.
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@unique([email, token])
+  @@index([email])
+  @@map("password_reset_tokens")
+}
+
+model VerificationToken {
+  id        String   @id @default(uuid())
+  userId    String
+  /// AA-3: SHA-256 hex digest of the raw token; raw tokens are never stored.
+  /// Used for email verification (action = "GENERAL") and MFA email
+  /// recovery (action = "MFA_RECOVERY"), both stored hashed.
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  action    String   @default("GENERAL")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("verification_tokens")
+}
+
+model MfaRecoveryCode {
+  id        String   @id @default(uuid())
+  userId    String
+  codeHash  String
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("mfa_recovery_codes")
+}
+
+model Authenticator {
+  id           String    @id @default(uuid())
+  credentialID String    @unique
+  userId       String
+  name         String?
+  provider     String?
+  publicKey    Bytes
+  counter      BigInt    @default(0)
+  deviceType   String
+  backedUp     Boolean
+  transports   String[]
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("authenticators")
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+model UserRole {
+  id          String           @id @default(uuid())
+  name        String           @unique
+  description String?
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  permissions RolePermission[]
+  assignments UserRoleAssignment[]
+  invitations TeamInvitation[]
+
+  @@map("user_roles")
+}
+
+/// A-1-g: many-to-many user <-> role membership. A user may hold several
+/// roles at once (for example SUPERADMIN + TEACHER) and effective permissions
+/// are the union of the permissions of every assigned role. The compound
+/// unique constraint makes duplicate assignments impossible, so role grants
+/// are idempotent by construction.
+model UserRoleAssignment {
+  id           String   @id @default(uuid())
+  userId       String
+  roleId       String
+  assignedAt   DateTime @default(now())
+  assignedById String?
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         UserRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  assignedBy   User?    @relation("RoleAssignmentAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+  @@index([assignedById])
+  @@map("user_role_assignments")
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  name        String           @unique
+  resource    String
+  action      String
+  description String?
+  createdAt   DateTime         @default(now())
+  roles       RolePermission[]
+
+  @@unique([resource, action])
+  @@index([resource])
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String     @id @default(uuid())
+  roleId       String
+  permissionId String
+  createdAt    DateTime   @default(now())
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  role         UserRole   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String
+  ipAddress String?
+  userAgent String?
+  details   Json?
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model ActivityLog {
+  id          String   @id @default(uuid())
+  userId      String
+  action      String
+  description String
+  metadata    Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("activity_logs")
+}
+
+model TeamInvitation {
+  id          String   @id @default(uuid())
+  email       String
+  roleId      String
+  /// AA-3: SHA-256 hex digest of the raw token; raw tokens are never stored.
+  /// The invitation counterpart of `password_reset_tokens.token` and
+  /// `verification_tokens.token` — the raw value exists only inside the
+  /// e-mailed acceptance URL.
+  tokenHash   String   @unique
+  status      String   @default("PENDING")
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  invitedById String
+  invitedBy   User     @relation(fields: [invitedById], references: [id])
+  role        UserRole @relation(fields: [roleId], references: [id])
+
+  @@index([email])
+  @@index([status])
+  @@index([invitedById])
+  @@map("team_invitations")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String
+  title     String
+  body      String?
+  metadata  Json?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([userId, read])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model SecurityBlacklist {
+  id        String    @id @default(uuid())
+  type      String
+  value     String    @unique
+  reason    String?
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([value])
+  @@map("security_blacklist")
+}
+
+// ===========================================================================
+// ACADEMIC DOMAIN — TOPOS (one networking teacher and his students)
+//
+// Source of truth: docs/architecture/database_schema.md (§2 entity catalogue,
+// §3 enumerations, §4 decimal precision, §5 deletion behaviour) and
+// docs/architecture/database_relationships.md (normative cardinalities).
+//
+// Owner decisions that constrain this block:
+//   DEC-1 — class membership is Enrollment ONLY. No ClassGroup FK on
+//           StudentProfile/User, no StudentProfile.ownerTeacherId.
+//   DEC-2 — StudentProfile.studentNumberNormalized is the sole uniqueness
+//           authority for student identifiers.
+//   DEC-3 — one teacher per deployment: no Organization / tenant column.
+//   DEC-4 — studentNumber is a backend-generated internal identifier
+//           (STU- + 8 base32); never a government identifier, never
+//           supplied or corrected by a client or an import row.
+//
+// D-13: this block introduces Prisma enums into a schema that was otherwise
+// string-based for status fields. Deliberate: a typo in Question.type or
+// Attempt.status would silently corrupt grades.
+//
+// NOT COVERED HERE (deliberately, documented in database_schema.md §8):
+//   * score CHECK constraints (points > 0, bounds, percentage 0..100)
+//   * the append-only trigger on grade_history
+//   * the immutability trigger on published assessment_versions
+//   * the partial unique index for one open OVERALL appeal per attempt
+//   * Attempt/Answer/AssessmentVersion.class duplicates of Answer.questionId
+//     belonging to the same version; these stay service-layer invariants (§10).
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// Enumerations
+// ---------------------------------------------------------------------------
+
+enum ClassStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  WITHDRAWN
+  COMPLETED
+}
+
+enum ImportFileType {
+  CSV
+  PDF
+}
+
+enum ImportStatus {
+  PARSED
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+  FAILED
+}
+
+enum ImportDuplicateKind {
+  NONE
+  IN_FILE
+  EXISTING_STUDENT
+  ALREADY_ENROLLED
+}
+
+enum ImportRowResolution {
+  PENDING
+  CREATE
+  ENROLL_EXISTING
+  UPDATE_EXISTING
+  SKIP
+}
+
+enum ImportRowOutcome {
+  CREATED
+  ENROLLED
+  UPDATED
+  SKIPPED
+  FAILED
+}
+
+enum AssessmentType {
+  EXERCISE
+  EXAM
+}
+
+enum AssessmentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ResultsVisibility {
+  IMMEDIATE
+  AFTER_CLOSE
+  MANUAL
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  SHORT_TEXT
+  POWERSHELL
+  LINUX_SHELL
+  CISCO_CLI
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+  EXPIRED
+  VOID
+}
+
+enum GradeSource {
+  AUTO
+  TEACHER_OVERRIDE
+  APPEAL_ACCEPTED
+}
+
+enum GradeChangeSource {
+  AUTO_GRADING
+  TEACHER_OVERRIDE
+  APPEAL_ACCEPTED
+  REGRADE
+}
+
+enum AppealScope {
+  QUESTION
+  OVERALL
+}
+
+enum AppealStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+  CLOSED
+}
+
+enum AppealAuthorSide {
+  STUDENT
+  TEACHER
+}
+
+enum AppealMessageVisibility {
+  STUDENT_VISIBLE
+  INTERNAL
+}
+
+// ---------------------------------------------------------------------------
+// 1. Academic year (created now, no UI in MVP — database_schema.md §2.1)
+// ---------------------------------------------------------------------------
+
+model AcademicYear {
+  id        String   @id @default(uuid())
+  teacherId String
+  label     String
+  startsOn  DateTime
+  endsOn    DateTime
+  isActive  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  teacher     User         @relation("AcademicYearTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  classGroups ClassGroup[]
+
+  @@unique([teacherId, label])
+  @@index([teacherId, isActive])
+  @@map("academic_years")
+}
+
+// ---------------------------------------------------------------------------
+// 2. Class group — UI copy says "Classe" (database_schema.md §2.2)
+// ---------------------------------------------------------------------------
+
+model ClassGroup {
+  id             String      @id @default(uuid())
+  teacherId      String
+  name           String
+  /// name.trim().toLowerCase(), written by the service (BR-1.2).
+  nameNormalized String
+  code           String?
+  description    String?
+  status         ClassStatus @default(ACTIVE)
+  academicYearId String?
+  archivedAt     DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  teacher        User          @relation("ClassTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  academicYear   AcademicYear? @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
+  enrollments    Enrollment[]
+  versionClasses AssessmentVersionClass[]
+  importBatches  ImportBatch[]
+
+  /// BR-1.2 — class names are unique per teacher, case-insensitively.
+  @@unique([teacherId, nameNormalized])
+  /// BR-1.3 — code unique per teacher when present (PostgreSQL keeps NULLs distinct).
+  @@unique([teacherId, code])
+  @@index([teacherId, status])
+  @@index([academicYearId])
+  @@map("class_groups")
+}
+
+// ---------------------------------------------------------------------------
+// 3. Student profile — academic attributes for an existing USER account
+// ---------------------------------------------------------------------------
+
+model StudentProfile {
+  id        String @id @default(uuid())
+  userId    String @unique
+  firstName String
+  lastName  String
+  /// DEC-4 — backend-generated "STU-" + 8 base32 chars. Never client-supplied.
+  studentNumber String
+  /// DEC-2 — trim, collapse internal whitespace, uppercase. Sole uniqueness authority.
+  studentNumberNormalized String  @unique
+  notes                   String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enrollments       Enrollment[]
+  attempts          Attempt[]
+  results           AttemptResult[]
+  appeals           Appeal[]
+  gradeHistory      GradeHistory[]
+  matchedImportRows ImportRow[]
+
+  @@index([lastName, firstName])
+  @@map("student_profiles")
+}
+
+// ---------------------------------------------------------------------------
+// 4. Enrollment — the ONLY representation of class membership (BR-2.1, DEC-1)
+// ---------------------------------------------------------------------------
+
+model Enrollment {
+  id               String           @id @default(uuid())
+  studentProfileId String
+  classGroupId     String
+  status           EnrollmentStatus @default(ACTIVE)
+  enrolledAt       DateTime         @default(now())
+  endedAt          DateTime?
+  createdByUserId  String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  studentProfile StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Restrict)
+  classGroup     ClassGroup     @relation(fields: [classGroupId], references: [id], onDelete: Restrict)
+  createdBy      User?          @relation("EnrollmentCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  attempts       Attempt[]
+
+  /// BR-2.2 — no two simultaneous enrollments for the same student+class.
+  @@unique([studentProfileId, classGroupId])
+  @@index([classGroupId, status])
+  @@index([studentProfileId, status])
+  @@map("enrollments")
+}
+
+// ---------------------------------------------------------------------------
+// 5. Import staging (CSV / PDF roster import)
+// ---------------------------------------------------------------------------
+
+model ImportBatch {
+  id              String         @id @default(uuid())
+  classGroupId    String
+  createdByUserId String
+  /// Sanitized display name only. File bytes are never stored in the database.
+  fileName        String
+  fileType        ImportFileType
+  fileSize        Int
+  /// Hex digest, for duplicate-upload detection.
+  fileSha256      String
+  status          ImportStatus   @default(PARSED)
+  totalRows       Int            @default(0)
+  validRows       Int            @default(0)
+  invalidRows     Int            @default(0)
+  createdCount    Int?
+  enrolledCount   Int?
+  skippedCount    Int?
+  summary         Json?
+  /// Staging TTL (IMPORT_REVIEW_TTL_MINUTES).
+  expiresAt       DateTime
+  confirmedAt     DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  classGroup ClassGroup  @relation(fields: [classGroupId], references: [id], onDelete: Restrict)
+  createdBy  User        @relation("ImportCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  rows       ImportRow[]
+
+  @@index([classGroupId, createdAt])
+  @@index([status, expiresAt])
+  @@map("import_batches")
+}
+
+model ImportRow {
+  id        String @id @default(uuid())
+  batchId   String
+  /// 1-based, as shown to the teacher.
+  rowNumber Int
+  /// The extracted cells exactly as parsed.
+  raw       Json
+  firstName String?
+  lastName  String?
+  email     String?
+  /// Lookup key for an existing profile only; NEVER written into
+  /// StudentProfile.studentNumber (DEC-4).
+  studentNumber    String?
+  validationErrors Json?
+  duplicateKind    ImportDuplicateKind?
+
+  existingStudentProfileId String?
+  resolution               ImportRowResolution @default(PENDING)
+  outcome                  ImportRowOutcome?
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+
+  batch                 ImportBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  existingStudentProfile StudentProfile? @relation(fields: [existingStudentProfileId], references: [id], onDelete: SetNull)
+
+  @@unique([batchId, rowNumber])
+  @@index([batchId, resolution])
+  @@map("import_rows")
+}
+
+// ---------------------------------------------------------------------------
+// 6. Assessment — identity container for both exercises and exams (D-5)
+// ---------------------------------------------------------------------------
+
+model Assessment {
+  id         String           @id @default(uuid())
+  teacherId  String
+  /// D-5: exercises and exams share questions, grading, availability,
+  /// assignment and results. Differentiation is data, not shape.
+  type       AssessmentType
+  status     AssessmentStatus @default(DRAFT)
+  archivedAt DateTime?
+  /// P0-4 (2026-11-29): early closure is stored here, on the assessment, rather
+  /// than by mutating the published version's `closeAt`. `NULL` means the
+  /// assessment was never closed early. Independent of `archivedAt`, and never
+  /// cleared automatically — a closed assessment does not reopen (BR-4.15).
+  closedAt   DateTime?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  teacher  User                @relation("AssessmentOwner", fields: [teacherId], references: [id], onDelete: Restrict)
+  versions AssessmentVersion[]
+
+  @@index([teacherId, status])
+  @@index([teacherId, type, updatedAt])
+  @@map("assessments")
+}
+
+// ---------------------------------------------------------------------------
+// 7. AssessmentVersion — immutable snapshot (D-6, FR-E-09, AC-11)
+// ---------------------------------------------------------------------------
+
+model AssessmentVersion {
+  id            String @id @default(uuid())
+  assessmentId  String
+  versionNumber Int
+  /// At most one editable draft per assessment: equals assessmentId while
+  /// draft, NULL once published. A nullable unique column is the portable way
+  /// to express a partial unique constraint Prisma cannot declare.
+  draftKey      String? @unique
+  title         String
+  description   String?
+  instructions  String?
+  durationMinutes Int?
+  openAt          DateTime?
+  closeAt         DateTime?
+  /// MVP enforces 1; the column allows future retakes.
+  maxAttempts     Int               @default(1)
+  resultsVisibility ResultsVisibility @default(MANUAL)
+  appealWindowDays  Int               @default(7)
+  /// Sum of question points, computed at publish.
+  totalPoints       Decimal           @db.Decimal(7, 2)
+  /// Set once, never changed.
+  publishedAt       DateTime?
+  publishedByUserId String?
+  createdByUserId   String
+  createdAt         DateTime          @default(now())
+
+  assessment      Assessment               @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  createdBy       User                     @relation("VersionCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  publishedBy     User?                    @relation("VersionPublisher", fields: [publishedByUserId], references: [id], onDelete: SetNull)
+  questions       Question[]
+  assignedClasses AssessmentVersionClass[]
+  attempts        Attempt[]
+  results         AttemptResult[]
+  gradeHistory    GradeHistory[]
+
+  @@unique([assessmentId, versionNumber])
+  @@index([assessmentId, publishedAt])
+  @@index([openAt, closeAt])
+  @@map("assessment_versions")
+}
+
+model AssessmentVersionClass {
+  id               String   @id @default(uuid())
+  versionId        String
+  classGroupId     String
+  assignedAt       DateTime @default(now())
+  assignedByUserId String?
+
+  version    AssessmentVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  classGroup ClassGroup        @relation(fields: [classGroupId], references: [id], onDelete: Restrict)
+  assignedBy User?             @relation("VersionClassAssigner", fields: [assignedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([versionId, classGroupId])
+  @@index([classGroupId])
+  @@map("assessment_version_classes")
+}
+
+// ---------------------------------------------------------------------------
+// 8. Questions, options and accepted answers (belong to a VERSION)
+// ---------------------------------------------------------------------------
+
+model Question {
+  id        String       @id @default(uuid())
+  versionId String
+  /// 1-based display/answer order.
+  position  Int
+  type      QuestionType
+  prompt    String
+  points    Decimal      @db.Decimal(6, 2)
+  /// D-7: grading config is embedded JSON, discriminated by `type`, validated
+  /// at publish. A relational table would need a wide nullable row or EAV.
+  gradingConfig Json
+  explanation   String?
+  createdAt     DateTime @default(now())
+
+  version  AssessmentVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  options  QuestionOption[]
+  accepted AcceptedAnswer[]
+  answers  Answer[]
+  grades   AnswerGrade[]
+  history  GradeHistory[]
+  appeals  Appeal[]
+
+  @@unique([versionId, position])
+  @@index([versionId])
+  @@map("questions")
+}
+
+model QuestionOption {
+  id         String  @id @default(uuid())
+  questionId String
+  /// Short key, e.g. "A", "B", "T", "F".
+  key        String
+  label      String
+  isCorrect  Boolean @default(false)
+  position   Int
+
+  question   Question          @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selections AnswerSelection[]
+
+  @@unique([questionId, key])
+  @@unique([questionId, position])
+  @@map("question_options")
+}
+
+model AcceptedAnswer {
+  id         String  @id @default(uuid())
+  questionId String
+  /// As authored.
+  value      String
+  /// Computed at publish with the question's normalization policy.
+  normalizedValue String
+  position   Int
+  /// Display/reference only; all rows are equally accepted.
+  isPrimary  Boolean @default(false)
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, position])
+  @@index([questionId])
+  @@map("accepted_answers")
+}
+
+// ---------------------------------------------------------------------------
+// 9. Attempt, answers and selections
+// ---------------------------------------------------------------------------
+
+model Attempt {
+  id                  String        @id @default(uuid())
+  assessmentVersionId String
+  studentProfileId    String
+  /// Stored, not derived: the enrollment that authorized this attempt stays
+  /// auditable forever, even after the student is withdrawn (BR-2.6).
+  enrollmentId        String
+  attemptNumber       Int           @default(1)
+  status              AttemptStatus @default(IN_PROGRESS)
+  startedAt           DateTime      @default(now())
+  /// server-computed: startedAt + durationMinutes, clamped by closeAt.
+  expiresAt           DateTime?
+  submittedAt         DateTime?
+  gradedAt            DateTime?
+  lastSavedAt         DateTime?
+  /// Optimistic-concurrency token; incremented on every accepted answer write.
+  revision            Int           @default(0)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  assessmentVersion AssessmentVersion @relation(fields: [assessmentVersionId], references: [id], onDelete: Restrict)
+  studentProfile    StudentProfile    @relation(fields: [studentProfileId], references: [id], onDelete: Restrict)
+  enrollment        Enrollment        @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  answers           Answer[]
+  grades            AnswerGrade[]
+  result            AttemptResult?
+  gradeHistory      GradeHistory[]
+  appeals           Appeal[]
+
+  @@unique([assessmentVersionId, studentProfileId, attemptNumber])
+  @@index([studentProfileId, status])
+  @@index([assessmentVersionId, status])
+  @@index([status, expiresAt])
+  @@index([enrollmentId])
+  @@map("attempts")
+}
+
+model Answer {
+  id         String   @id @default(uuid())
+  attemptId  String
+  questionId String
+  /// Exclusive with AnswerSelection rows.
+  textAnswer String?
+  savedAt    DateTime @updatedAt
+  createdAt  DateTime @default(now())
+
+  attempt    Attempt           @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  question   Question          @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  selections AnswerSelection[]
+  grade      AnswerGrade?
+  history    GradeHistory[]
+  appeals    Appeal[]
+
+  /// One answer row per question per attempt: makes autosave an idempotent upsert.
+  @@unique([attemptId, questionId])
+  @@index([questionId])
+  @@map("answers")
+}
+
+model AnswerSelection {
+  id       String @id @default(uuid())
+  answerId String
+  optionId String
+
+  answer Answer         @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  option QuestionOption @relation(fields: [optionId], references: [id], onDelete: Restrict)
+
+  @@unique([answerId, optionId])
+  @@index([optionId])
+  @@map("answer_selections")
+}
+
+// ---------------------------------------------------------------------------
+// 10. Grading: current state (AnswerGrade, AttemptResult) + ledger (GradeHistory)
+// ---------------------------------------------------------------------------
+
+model AnswerGrade {
+  id         String @id @default(uuid())
+  answerId   String @unique
+  /// Denormalized for fast reads.
+  attemptId  String
+  questionId String
+
+  awardedPoints Decimal     @db.Decimal(6, 2)
+  /// BR-8.16: the award this answer had **before** its first appeal-driven
+  /// change. Written once and never overwritten, so the pre-appeal state
+  /// survives every later decision. NULL until an appeal changes this answer.
+  previousPoints Decimal? @db.Decimal(6, 2)
+  /// Snapshot of question.points at grading time.
+  maxPoints     Decimal     @db.Decimal(6, 2)
+  gradingStrategy      String
+  gradingEngineVersion String
+  /// Rule-level detail for appeals and teacher review.
+  breakdown        Json
+  source           GradeSource @default(AUTO)
+  gradedAt         DateTime    @default(now())
+  lastModifiedAt   DateTime?
+  lastModifiedByUserId String?
+
+  answer       Answer   @relation(fields: [answerId], references: [id], onDelete: Restrict)
+  attempt      Attempt  @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  question     Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  lastModifiedBy User?  @relation("AnswerGradeModifier", fields: [lastModifiedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([attemptId])
+  @@index([questionId])
+  @@map("answer_grades")
+}
+
+model AttemptResult {
+  id        String @id @default(uuid())
+  attemptId String @unique
+  /// Denormalized for fast reads.
+  studentProfileId    String
+  assessmentVersionId String
+
+  score      Decimal @db.Decimal(7, 2)
+  /// BR-8.16: the attempt total **before** its first appeal-driven change.
+  /// Written once and never overwritten; the per-decision before/after values
+  /// live on the GradeHistory rows. NULL until an appeal changes the score.
+  previousScore Decimal? @db.Decimal(7, 2)
+  /// Snapshot of version.totalPoints.
+  maxScore   Decimal @db.Decimal(7, 2)
+  percentage Decimal @db.Decimal(5, 2)
+  /// Incremented on every score change; monotonic per attempt and the causal
+  /// ordering key for GradeHistory (createdAt can invert within a millisecond).
+  revision             Int      @default(1)
+  gradingEngineVersion String
+  computedAt           DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  /// NULL means hidden from the student.
+  publishedAt          DateTime?
+
+  attempt           Attempt           @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  studentProfile    StudentProfile    @relation(fields: [studentProfileId], references: [id], onDelete: Restrict)
+  assessmentVersion AssessmentVersion @relation(fields: [assessmentVersionId], references: [id], onDelete: Restrict)
+
+  @@index([studentProfileId, publishedAt])
+  @@index([assessmentVersionId])
+  @@map("attempt_results")
+}
+
+/// APPEND-ONLY ledger. No route, service or admin endpoint may update or delete
+/// these rows; database_schema.md §8 provides an optional DB trigger. One row per
+/// **grade change**: a decision that adjusts several answers writes one row per
+/// answer, and every row of that decision shares `appealId` and
+/// `resultRevisionAfter` (BR-8.12/BR-8.17). `previousScore`/`newScore` on those
+/// rows are the decision's before/after attempt totals, repeated unchanged.
+/// Read ORDER BY resultRevisionAfter ASC, createdAt ASC.
+model GradeHistory {
+  id        String  @id @default(uuid())
+  attemptId String
+
+  answerId   String?
+  questionId String?
+
+  studentProfileId    String
+  assessmentVersionId String
+
+  source GradeChangeSource
+
+  /// Question-level changes.
+  previousPoints Decimal? @db.Decimal(6, 2)
+  newPoints      Decimal? @db.Decimal(6, 2)
+  /// Attempt-level changes.
+  previousScore  Decimal? @db.Decimal(7, 2)
+  newScore       Decimal? @db.Decimal(7, 2)
+
+  /// AttemptResult.revision after this change — the causal ordering key.
+  resultRevisionAfter Int
+  /// Required by the service for any manual change.
+  reason              String?
+  actorUserId         String?
+  appealId            String?
+  createdAt           DateTime @default(now())
+
+  attempt           Attempt           @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  answer            Answer?           @relation(fields: [answerId], references: [id], onDelete: Restrict)
+  question          Question?         @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  studentProfile    StudentProfile    @relation(fields: [studentProfileId], references: [id], onDelete: Restrict)
+  assessmentVersion AssessmentVersion @relation(fields: [assessmentVersionId], references: [id], onDelete: Restrict)
+  actor             User?             @relation("GradeActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  /// The appeal that CAUSED this change (many history rows may cite one appeal).
+  appeal            Appeal?           @relation("AppealGradeHistory", fields: [appealId], references: [id], onDelete: SetNull)
+  /// The appeal this row RESOLVES (the inverse 1:1 — see Appeal.resolutionGradeHistory).
+  resolvedAppeal    Appeal?           @relation("AppealResolution")
+
+  @@index([attemptId, resultRevisionAfter])
+  @@index([studentProfileId, createdAt])
+  @@index([appealId])
+  @@map("grade_history")
+}
+
+// ---------------------------------------------------------------------------
+// 11. Appeals
+// ---------------------------------------------------------------------------
+
+model Appeal {
+  id               String  @id @default(uuid())
+  attemptId        String
+  studentProfileId String
+
+  scope AppealScope
+  /// Required iff scope = QUESTION.
+  answerId String?
+  /// Denormalized for display.
+  questionId String?
+
+  status         AppealStatus @default(SUBMITTED)
+  studentMessage String
+  decidedAt      DateTime?
+  decidedByUserId String?
+  /// Teacher's explanation (required on decide).
+  decisionMessage String?
+  /// The GradeHistory row that resolved this appeal. BR-8.13: the **first** row
+  /// of the decision — a decision may produce one row per adjusted answer, all
+  /// linked through `GradeHistory.appealId`.
+  resolutionGradeHistoryId String? @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  attempt        Attempt        @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  studentProfile StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Restrict)
+  answer         Answer?        @relation(fields: [answerId], references: [id], onDelete: Restrict)
+  question       Question?      @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  decidedBy      User?          @relation("AppealDecider", fields: [decidedByUserId], references: [id], onDelete: SetNull)
+  /// 1:1 — the grade-history row that resolved this appeal.
+  resolutionGradeHistory GradeHistory? @relation("AppealResolution", fields: [resolutionGradeHistoryId], references: [id], onDelete: SetNull)
+  /// 1:N — the inverse side of GradeHistory.appeal.
+  gradeHistories        GradeHistory[] @relation("AppealGradeHistory")
+  messages              AppealMessage[]
+
+  /// Prevents duplicate appeals for the same question. CAVEAT: PostgreSQL treats
+  /// NULL as distinct, so OVERALL appeals (answerId = NULL) are NOT covered.
+  /// The service additionally enforces "one open appeal per attempt/source" in a
+  /// transaction with SELECT ... FOR UPDATE on the attempt row; §8 offers an
+  /// optional partial unique index for the OVERALL case.
+  @@unique([attemptId, scope, answerId])
+  @@index([status, createdAt])
+  @@index([studentProfileId, createdAt])
+  @@index([attemptId])
+  @@map("appeals")
+}
+
+model AppealMessage {
+  id           String @id @default(uuid())
+  appealId     String
+  authorUserId String
+  authorSide   AppealAuthorSide
+  body         String
+  visibility   AppealMessageVisibility @default(STUDENT_VISIBLE)
+  createdAt    DateTime                @default(now())
+
+  appeal Appeal @relation(fields: [appealId], references: [id], onDelete: Cascade)
+  author User   @relation("AppealMessageAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([appealId, createdAt])
+  @@map("appeal_messages")
+}

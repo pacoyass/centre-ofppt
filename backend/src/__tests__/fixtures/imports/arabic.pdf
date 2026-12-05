@@ -1,0 +1,83 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [8 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type0 /BaseFont /ArialMT /Encoding /Identity-H /DescendantFonts [4 0 R] /ToUnicode 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /CIDFontType2 /BaseFont /ArialMT /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 4 >> /FontDescriptor 5 0 R /DW 1000 /CIDToGIDMap /Identity >>
+endobj
+5 0 obj
+<< /Type /FontDescriptor /FontName /ArialMT /Flags 4 /FontBBox [-500 -300 1200 900] /ItalicAngle 0 /Ascent 900 /Descent -300 /CapHeight 700 /StemV 80 >>
+endobj
+6 0 obj
+<< /Length 489 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Adobe-Identity-UCS def
+/CMapType 2 def
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+15 beginbfchar
+<0001> <0645>
+<0002> <062D>
+<0003> <0645>
+<0004> <062F>
+<0005> <0020>
+<0006> <0623>
+<0007> <0645>
+<0008> <064A>
+<0009> <0646>
+<000a> <0633>
+<000b> <0644>
+<000c> <0649>
+<000d> <0628>
+<000e> <0646>
+<000f> <0627>
+endbfchar
+endcmap
+end
+end
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 7 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 239 >>
+stream
+BT /F1 14 Tf 50 730 Td <000400030002000100050009000800070006> Tj ET
+BT /F2 12 Tf 300 730 Td (m.amin@ofppt.ma) Tj ET
+BT /F1 14 Tf 50 700 Td <000C0003000B000A00050008000E000F000E000D> Tj ET
+BT /F2 12 Tf 300 700 Td (s.bennani@ofppt.ma) Tj ET
+endstream
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000253 00000 n 
+0000000456 00000 n 
+0000000624 00000 n 
+0000001163 00000 n 
+0000001260 00000 n 
+0000001396 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1685
+%%EOF

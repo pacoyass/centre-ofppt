@@ -1,0 +1,34 @@
+# One-shot Prisma ORM 7 schema-migration image.
+#
+# The runtime image (backend/Dockerfile) ships no Prisma CLI, so schema changes
+# run from this dedicated image as a release job BEFORE the new backend rollout
+# receives traffic:
+#
+#   docker build -f backend/Dockerfile.migrate -t app-migrate ./backend
+#   docker run --rm -e DATABASE_URL="$PRODUCTION_DATABASE_URL" app-migrate
+#
+# Only `prisma migrate deploy` is used: it applies the migration files in
+# `prisma/migrations` in order and never invents, resets or seeds state.
+#
+# Prisma ORM 7 requires Node 22.18+/24.11+.
+FROM node:24-alpine
+
+WORKDIR /app
+
+COPY package*.json ./
+COPY prisma.config.js ./
+# `prisma/schema.prisma` is the single schema source and `prisma/migrations/`
+# holds the append-only migration history.
+COPY prisma ./prisma/
+
+RUN npm ci --ignore-scripts
+# Generate the client at build time. `prisma.config.js` resolves DATABASE_URL
+# while loading, so a syntactically valid placeholder satisfies generate; no
+# connection is opened by `prisma generate`.
+RUN DATABASE_URL="postgresql://postgres:postgres@localhost:5432/ofppt-issam" \
+    npx prisma generate --config ./prisma.config.js
+
+# Non-root; the migration job only needs DATABASE_URL.
+USER node
+
+ENTRYPOINT ["npx", "prisma", "migrate", "deploy", "--config", "./prisma.config.js"]

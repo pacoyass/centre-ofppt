@@ -1,0 +1,19 @@
+{
+  "buildId": "oH_VW0j3gkXG31aHog071",
+  "routeCount": 47,
+  "sharedGzip": 131817,
+  "libraries": {
+    "gsap+lenis": {
+      "file": "static/chunks/1mbyuu4qrwdv9.js",
+      "filename": "1mbyuu4qrwdv9.js",
+      "gzip": 49999,
+      "routes": 1
+    },
+    "framer-motion": {
+      "file": "static/chunks/3gby_h_ai6xun.js",
+      "filename": "3gby_h_ai6xun.js",
+      "gzip": 45120,
+      "routes": 46
+    }
+  }
+}
