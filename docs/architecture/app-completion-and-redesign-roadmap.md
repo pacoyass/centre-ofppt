@@ -249,10 +249,16 @@ Scoped phases, in order:
    markup) and each language supplies its own quotation marks; and the *neutral*
    private state is asserted, per locale, to never mention suspension or "your
    account", because that wording is a security property there.
-   **Still to translate in this phase:** `WebsiteLayout`'s navbar and footer, the
-   legal pages (`/privacy`, `/terms`, `/threat-model`) and the auth screens. Each
-   follows the same shape as `/appeal`, and their existing content-freeze tests are
-   pinned to the `en` catalogue so the frozen wording keeps its meaning.
+   **The auth screens are DEFERRED, deliberately and as a whole (owner decision,
+   2026-12-06).** They are not half-translated. The reason is structural rather
+   than a matter of effort: `VerifyEmailClient`, the login form, the reset flow and
+   the student access screen render their **error and success text from server
+   actions** (`res.message`), and those messages are produced on the server. A
+   labels-only translation would ship a screen whose headings are French and whose
+   errors are English — worse than leaving it coherent in one language. Doing it
+   properly needs server-side localisation and a shared catalogue, which is the
+   same problem the workspaces have, so auth is scoped together with them rather
+   than patched here. Auth stays in its current language until then.
 
    **The preference is now settable (same day).** `readLocale()` resolved a cookie
    that nothing ever wrote, so every visitor silently received French with no way
