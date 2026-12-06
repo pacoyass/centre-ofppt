@@ -7,8 +7,32 @@ import {
 } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
 
+/**
+ * English defaults for every visible string.
+ *
+ * The server page passes a translated `labels` object; these defaults keep the
+ * component renderable on its own (and keep the existing tests meaningful) without
+ * duplicating a second translation layer in the client bundle. They are the `en`
+ * catalogue's values, not a fork of them: a mismatch would show up as the page
+ * changing wording in English, which the freeze tests catch.
+ */
+const DEFAULT_LABELS = {
+  checking: "Checking private link…",
+  invalidLink:
+    "This private link is invalid or has expired. Request a new link from the account administrator.",
+  continueHint:
+    "Continue only if you opened this page from the message sent to your email address.",
+  checkLink: "Check private link",
+  linkValid:
+    "The private link is valid. Confirm to open the appeal instructions. This link can be used once.",
+  openInstructions: "Open appeal instructions",
+  opening: "Opening…",
+  retryLater: "Please try again later.",
+};
+
 /** Reads the email fragment locally; fragments never enter HTTP request logs. */
-export function SuspensionAppealLinkForm() {
+export function SuspensionAppealLinkForm({ labels = DEFAULT_LABELS }) {
+  const text = { ...DEFAULT_LABELS, ...labels };
   const [token, setToken] = useState(null);
   const [inspectState, inspectAction, inspectPending] = useActionState(
     inspectSuspensionAppealLinkAction,
@@ -44,7 +68,7 @@ export function SuspensionAppealLinkForm() {
   if (token === null) {
     return (
       <p role="status" className="text-sm text-topos-ink-muted">
-        Checking private link…
+        {text.checking}
       </p>
     );
   }
@@ -56,8 +80,7 @@ export function SuspensionAppealLinkForm() {
   ) {
     return (
       <p role="status" className="text-sm text-topos-ink-muted">
-        This private link is invalid or has expired. Request a new link from the
-        account administrator.
+        {text.invalidLink}
       </p>
     );
   }
@@ -66,16 +89,13 @@ export function SuspensionAppealLinkForm() {
     return (
       <form action={inspectAction} className="space-y-4">
         <input type="hidden" name="token" value={token} />
-        <p className="text-sm text-topos-ink-muted">
-          Continue only if you opened this page from the message sent to your
-          email address.
-        </p>
+        <p className="text-sm text-topos-ink-muted">{text.continueHint}</p>
         <Button type="submit" disabled={inspectPending}>
-          {inspectPending ? "Checking…" : "Check private link"}
+          {inspectPending ? text.checking : text.checkLink}
         </Button>
         {inspectState?.state === "unavailable" ? (
           <p role="alert" className="text-sm text-topos-danger">
-            The link could not be checked right now. Please try again later.
+            The link could not be checked right now. {text.retryLater}
           </p>
         ) : null}
       </form>
@@ -85,16 +105,13 @@ export function SuspensionAppealLinkForm() {
   return (
     <form action={confirmAction} className="space-y-4">
       <input type="hidden" name="token" value={token} />
-      <p className="text-sm text-topos-ink-muted">
-        The private link is valid. Confirm to open the appeal instructions. This
-        link can be used once.
-      </p>
+      <p className="text-sm text-topos-ink-muted">{text.linkValid}</p>
       <Button type="submit" disabled={confirmPending}>
-        {confirmPending ? "Opening…" : "Open appeal instructions"}
+        {confirmPending ? text.opening : text.openInstructions}
       </Button>
       {confirmState?.state === "unavailable" ? (
         <p role="alert" className="text-sm text-topos-danger">
-          The link could not be confirmed right now. Please try again later.
+          The link could not be confirmed right now. {text.retryLater}
         </p>
       ) : null}
     </form>

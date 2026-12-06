@@ -33,6 +33,12 @@ export function WebsiteLayout({
   session = null,
   workspaceHref,
   homeAnchors = false,
+  // Translated chrome, resolved on the server and passed in. SiteHeader is a
+  // Client Component and this wrapper cannot become async (a client error
+  // boundary renders it), so the strings travel as props rather than the
+  // catalogue travelling into the public bundle.
+  headerLabels,
+  footerLabels,
 }) {
   return (
     <div className="flex min-h-dvh flex-col bg-topos-canvas">
@@ -40,6 +46,7 @@ export function WebsiteLayout({
         session={session}
         workspaceHref={workspaceHref ?? getPostLoginUrl(session)}
         homeAnchors={homeAnchors}
+        labels={headerLabels}
       />
 
       {/* The single main landmark for every public page. `SiteHeader`'s skip
@@ -48,7 +55,7 @@ export function WebsiteLayout({
         {children}
       </main>
 
-      <SiteFooter homeAnchors={homeAnchors} />
+      <SiteFooter homeAnchors={homeAnchors} labels={footerLabels} />
     </div>
   );
 }

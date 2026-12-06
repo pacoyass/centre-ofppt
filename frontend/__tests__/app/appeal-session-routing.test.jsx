@@ -9,6 +9,11 @@ const { fetchUserMock, getPostLoginUrlMock, grantStatusMock, redirectMock } =
     redirectMock: vi.fn(),
   }));
 
+// The appeal page resolves the visitor locale server-side. Pinned to English here
+// so these assertions keep testing the exact English wording the content freeze
+// exists to protect; locale behaviour has its own suite in __tests__/lib/i18n.test.js.
+vi.mock("@/lib/i18n/server", () => ({ readLocale: async () => "en" }));
+
 vi.mock("@/actions/auth-queries", () => ({
   fetchUser: fetchUserMock,
   getSuspensionAppealGrantStatus: grantStatusMock,

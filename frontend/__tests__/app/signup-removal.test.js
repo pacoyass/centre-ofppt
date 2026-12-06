@@ -44,9 +44,11 @@ describe("no public self-registration entry point", () => {
     expect(read("components/landing/ClosingBand.jsx")).toContain(
       '"/auth/login"',
     );
-    expect(read("components/landing/SiteFooter.jsx")).toContain(
-      '"/auth/login"',
-    );
+    // No closing quote: the footer's doors carry a query string
+    // (`/auth/login?space=student`), which the original exact-literal check would
+    // have rejected. The property is "reaches the login route", not "spells it
+    // with nothing after it".
+    expect(read("lib/i18n/chrome.js")).toContain("/auth/login");
   });
 });
 

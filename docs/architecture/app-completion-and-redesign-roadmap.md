@@ -213,10 +213,81 @@ inline.
 
 Scoped phases, in order:
 
-1. **Foundation** — a locale segment in the route tree, `fr` as the default
-   locale, a message-catalogue format, one lookup helper. No visible change beyond
-   the URL shape and `<html lang>`.
-2. **Shell and public pages** — website frame, legal pages, auth pages.
+1. **Foundation — DELIVERED 2026-12-06.** `lib/i18n/` now holds the locale set
+   (`fr` default, `ar`, `en`; English marked as the *source* locale so a missing
+   entry falls back to authored copy rather than to a key), a nested message
+   catalogue per locale, and one lookup helper (`translate`, `getTranslator`).
+   `resolveLocale` narrows `fr-FR` → `fr` and maps any unusable value to the
+   default; `directionOf` returns `rtl` only for Arabic. A parity test fails the
+   build when the three catalogues drift, and a second test forbids blank entries.
+   The root layout resolves the preference and exposes it as `data-locale`.
+   **Two things were consciously deferred, with reasons:**
+   - **The `[locale]` URL segment is not in this phase.** It moves all 67 routes,
+     every `redirect()`/`Link href`, and the `proxy.js` matchers, and it breaks
+     the route-shape assertions in the existing suites. That is a refactor of its
+     own, not a foundation step, and it buys nothing until strings are translated.
+     It can be added later; a cookie-based preference is enough for an
+     authenticated product, and the public pages can take a prefix when SEO work
+     reaches them.
+   - **`<html lang>` stays `en`.** `lang` describes the language the document is
+     written in, and every visible string is still English; announcing `fr` over
+     English text would make a screen reader pronounce it as French. The
+     preference travels in `data-locale`, and `lang`/`dir` flip in the phase that
+     actually translates the strings.
+2. **Shell and public pages — pilot DELIVERED 2026-12-06.**
+   `/appeal` is fully translated and is the reference for the remaining pages:
+   every visible string comes from the catalogue through `getTranslator`, the
+   client step-form receives its labels as a prop (so the client bundle carries one
+   translation layer, not two), and the document body is marked with its own
+   `lang`/`dir`. That last point is the pattern the rest of this phase copies:
+   because the site chrome is still English, `<html lang>` stays `en` and the
+   translated block declares its own language — which is standard-conformant,
+   leaves the chrome pronounced correctly, and lets Arabic render RTL without
+   mirroring a still-LTR frame.
+   Two details worth keeping: the subject line the student must quote is its **own
+   key** so the `<strong>` emphasis stays in JSX (a catalogue holds text, never
+   markup) and each language supplies its own quotation marks; and the *neutral*
+   private state is asserted, per locale, to never mention suspension or "your
+   account", because that wording is a security property there.
+   **Still to translate in this phase:** `WebsiteLayout`'s navbar and footer, the
+   legal pages (`/privacy`, `/terms`, `/threat-model`) and the auth screens. Each
+   follows the same shape as `/appeal`, and their existing content-freeze tests are
+   pinned to the `en` catalogue so the frozen wording keeps its meaning.
+
+   **The preference is now settable (same day).** `readLocale()` resolved a cookie
+   that nothing ever wrote, so every visitor silently received French with no way
+   to choose otherwise — a preference nobody can set is not a feature. Added
+   `actions/locale.js` (`setLocaleAction`, validating against `LOCALES` before
+   writing, because this is a public unauthenticated action whose value becomes
+   cookie input on every later request) and `components/layout/LocaleSwitcher.jsx`
+   (a `useActionState` form, per the project's mutation rule). The switcher sits on
+   the translated page, where a reader can see the choice take effect. **Per-account
+   persistence is still not implemented** — it needs a column on the user record,
+   which is a schema change and its own decision; per-session is what ships, and it
+   is the lowest-precedence half, so nothing has to be undone later.
+
+   **The public header and footer are translated (same day).** `SiteHeader` is a
+   Client Component and `WebsiteLayout` cannot become an async Server Component — a
+   client error boundary (`app/auth/error.jsx`) renders it — so the locale cannot
+   be resolved inside the chrome. Rather than bundle the catalogue into the public
+   bundle, the strings are resolved on the server (`getHeaderLabels`,
+   `getFooterLabels`) and passed down as props, with `DEFAULT_HEADER_LABELS` and
+   `DEFAULT_FOOTER_LABELS` keeping every existing caller's English output
+   byte-identical. The navigation, legal and footer links moved out of module
+   constants and into the label sets, so a translated label cannot drift from the
+   route it points at; a test asserts the hrefs are identical in all three locales
+   — the words change, the destinations do not. The `aria-label`s are translated
+   too: a screen reader hears a navigation's name before its links, so leaving
+   those English would announce the wrong language at the exact point a reader
+   needs orientation.
+
+   **The legal pages are NOT machine-translated, deliberately.** `/privacy`,
+   `/terms` and `/threat-model` are binding documents — a privacy policy and terms
+   of service, plus a security disclosure making specific claims. Translating them
+   without a qualified reviewer would be inventing legal text and security claims
+   in three languages, so they stay in English until a human translator (and, for
+   the first two, someone accountable for their legal meaning) produces the
+   catalogues. This is a scope boundary, not an oversight.
 3. **Workspaces** — account, teacher, admin, superadmin.
 4. **Arabic and RTL** — `dir="rtl"`, logical CSS properties, mirrored icons and
    spacing. Arabic is the only RTL locale and the phase most likely to expose

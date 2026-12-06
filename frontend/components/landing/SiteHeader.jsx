@@ -4,8 +4,8 @@ import { GraduationCap, Menu, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-
 import { ToposWordmark } from "@/components/brand/ToposWordmark";
+import { DEFAULT_HEADER_LABELS } from "@/lib/i18n/chrome";
 
 /**
  * Kept as its own quoted literal: the public-surface contract test asserts that
@@ -15,19 +15,9 @@ import { ToposWordmark } from "@/components/brand/ToposWordmark";
  */
 const LOGIN_HREF = "/auth/login";
 
-const NAV = [
-  { label: "Platform", href: "#platform", section: "platform" },
-  { label: "Who it is for", href: "#who", section: "who" },
-  { label: "How it works", href: "#how", section: "how" },
-  { label: "Security", href: "#security", section: "security" },
-];
-
-/** The pages the header can point at from anywhere, and where they are. */
-const LEGAL = [
-  { label: "Privacy", href: "/privacy" },
-  { label: "Terms", href: "/terms" },
-  { label: "Security audit", href: "/threat-model" },
-];
+// The navigation and legal links are no longer module constants: they arrive in
+// `labels` (see `lib/i18n/chrome.js`), so a translated header cannot drift from
+// the routes it points at. `DEFAULT_HEADER_LABELS` carries the English set.
 
 /**
  * The public website header.
@@ -61,16 +51,24 @@ const LEGAL = [
  * on hover; only the primary action carries `topos-brand`. The student and teacher
  * doors are outlines, so the accent stays on one control.
  */
-export function SiteHeader({ session, workspaceHref, homeAnchors = false }) {
+export function SiteHeader({
+  session,
+  workspaceHref,
+  homeAnchors = false,
+  labels = DEFAULT_HEADER_LABELS,
+}) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
 
   // On `/` the section links are bare `#id` anchors; anywhere else they point
   // back at the homepage anchor rather than dead-ending on a page that has no
   // such element. One header either way — no page carries its own copy.
+  //
+  // The hrefs come from the label set rather than from a module constant so a
+  // translated header cannot drift from the routes it points at.
   const nav = homeAnchors
-    ? NAV
-    : NAV.map((item) => ({ ...item, href: `/${item.href}` }));
+    ? labels.nav
+    : labels.nav.map((item) => ({ ...item, href: `/${item.href}` }));
 
   const linkClass =
     "whitespace-nowrap rounded-topos-1 px-0.5 text-sm text-topos-ink-muted transition-colors hover:text-topos-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-topos-focus motion-reduce:transition-none";
@@ -83,13 +81,16 @@ export function SiteHeader({ session, workspaceHref, homeAnchors = false }) {
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-topos-1 focus:bg-topos-surface-raised focus:px-4 focus:py-2 focus:text-sm focus:text-topos-ink"
       >
-        Skip to content
+        {labels.skipToContent}
       </a>
 
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-7 px-5 md:px-8">
         <ToposWordmark />
 
-        <nav aria-label="Primary" className="hidden items-center gap-6 lg:flex">
+        <nav
+          aria-label={labels.primaryNav}
+          className="hidden items-center gap-6 lg:flex"
+        >
           {nav.map((item) => {
             // An in-page anchor is never the "current page"; only a real route
             // can be. Comparing a `#id` against `pathname` would always be
@@ -119,10 +120,10 @@ export function SiteHeader({ session, workspaceHref, homeAnchors = false }) {
             label here is `whitespace-nowrap`, so the bar shortens by dropping a
             whole group rather than by breaking phrases in half. */}
         <nav
-          aria-label="Legal and audit"
+          aria-label={labels.legalNav}
           className="hidden items-center gap-5 xl:flex"
         >
-          {LEGAL.map((item) => (
+          {labels.legal.map((item) => (
             <Link
               key={item.href}
               href={item.href}
@@ -144,7 +145,7 @@ export function SiteHeader({ session, workspaceHref, homeAnchors = false }) {
               href={workspaceHref}
               className="inline-flex min-h-10 items-center rounded-topos-2 bg-topos-brand px-4 text-sm font-medium text-topos-on-brand transition-colors hover:bg-topos-brand-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-topos-focus motion-reduce:transition-none"
             >
-              Open workspace
+              {labels.openWorkspace}
             </Link>
           ) : (
             <>
@@ -161,14 +162,14 @@ export function SiteHeader({ session, workspaceHref, homeAnchors = false }) {
                 className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-topos-2 border border-topos-line-strong px-3 text-sm font-medium text-topos-ink transition-colors hover:border-topos-brand hover:text-topos-brand-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-topos-focus motion-reduce:transition-none"
               >
                 <GraduationCap aria-hidden="true" className="size-4" />
-                Student Space
+                {labels.studentSpace}
               </Link>
               <Link
                 href={`${LOGIN_HREF}?space=teacher`}
                 className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-topos-2 border border-topos-line-strong px-3 text-sm font-medium text-topos-ink transition-colors hover:border-topos-brand hover:text-topos-brand-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-topos-focus motion-reduce:transition-none"
               >
                 <ShieldCheck aria-hidden="true" className="size-4" />
-                Teacher Space
+                {labels.teacherSpace}
               </Link>
             </>
           )}
@@ -179,7 +180,7 @@ export function SiteHeader({ session, workspaceHref, homeAnchors = false }) {
           onClick={() => setOpen((value) => !value)}
           aria-expanded={open}
           aria-controls="mobile-nav"
-          aria-label={open ? "Close menu" : "Open menu"}
+          aria-label={open ? labels.closeMenu : labels.openMenu}
           className="-mr-2 flex size-11 items-center justify-center rounded-topos-2 text-topos-ink-muted transition-colors hover:text-topos-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-topos-focus lg:hidden motion-reduce:transition-none"
         >
           {open ? <X className="size-5" /> : <Menu className="size-5" />}
@@ -189,7 +190,7 @@ export function SiteHeader({ session, workspaceHref, homeAnchors = false }) {
       {open ? (
         <nav
           id="mobile-nav"
-          aria-label="Primary"
+          aria-label={labels.primaryNav}
           className="border-t border-topos-line bg-topos-surface px-5 py-3 lg:hidden"
         >
           <ul className="space-y-1">
@@ -204,7 +205,7 @@ export function SiteHeader({ session, workspaceHref, homeAnchors = false }) {
                 </a>
               </li>
             ))}
-            {LEGAL.map((item) => (
+            {labels.legal.map((item) => (
               <li key={item.href}>
                 <Link
                   href={item.href}
@@ -222,7 +223,7 @@ export function SiteHeader({ session, workspaceHref, homeAnchors = false }) {
                 href={workspaceHref}
                 className="inline-flex min-h-11 items-center justify-center rounded-topos-2 bg-topos-brand px-4 text-sm font-medium text-topos-on-brand"
               >
-                Open workspace
+                {labels.openWorkspace}
               </Link>
             ) : (
               <>
@@ -232,7 +233,7 @@ export function SiteHeader({ session, workspaceHref, homeAnchors = false }) {
                   className="inline-flex min-h-11 items-center justify-center gap-2 rounded-topos-2 border border-topos-line-strong px-4 text-sm font-medium text-topos-ink"
                 >
                   <GraduationCap aria-hidden="true" className="size-4" />
-                  Student Space
+                  {labels.studentSpace}
                 </Link>
                 <Link
                   href={`${LOGIN_HREF}?space=teacher`}
@@ -240,7 +241,7 @@ export function SiteHeader({ session, workspaceHref, homeAnchors = false }) {
                   className="inline-flex min-h-11 items-center justify-center gap-2 rounded-topos-2 border border-topos-line-strong px-4 text-sm font-medium text-topos-ink"
                 >
                   <ShieldCheck aria-hidden="true" className="size-4" />
-                  Teacher Space
+                  {labels.teacherSpace}
                 </Link>
               </>
             )}

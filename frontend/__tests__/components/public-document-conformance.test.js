@@ -2,6 +2,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
+// The appeal page resolves the visitor locale server-side. Pinned to English here
+// so these assertions keep testing the exact English wording the content freeze
+// exists to protect; locale behaviour has its own suite in __tests__/lib/i18n.test.js.
+vi.mock("@/lib/i18n/server", () => ({ readLocale: async () => "en" }));
+
 /**
  * Slice 8 — conformance gate for the four public document pages.
  *
@@ -124,7 +129,11 @@ describe("public document conformance — the shell is the one implementation", 
   });
 
   it("does not re-declare the navbar, the footer or the main landmark", () => {
-    expect(shell).toContain("<WebsiteLayout>");
+    // Assert the element, not the exact opening tag: the shell legitimately gained
+    // props (`lang`, `dir`, `headerLabels`) when the pages started translating, and
+    // pinning `"<WebsiteLayout>"` made a correct change look like re-declaring the
+    // frame. The property under test is "the shell renders the one WebsiteLayout".
+    expect(shell).toContain("<WebsiteLayout");
     expect(shell).not.toMatch(/<main[\s>]/);
     expect(shell).not.toContain("<SiteHeader");
     expect(shell).not.toContain("<SiteFooter");

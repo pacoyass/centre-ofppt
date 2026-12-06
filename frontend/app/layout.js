@@ -5,6 +5,7 @@ import { SessionCheck } from "@/components/auth/SessionCheck";
 import { FloatingThemeToggle } from "@/components/layout/FloatingThemeToggle";
 import Providers from "@/components/Providers";
 import { ThemeProvider } from "@/components/theme-provider";
+import { readLocale } from "@/lib/i18n/server";
 import "./globals.css";
 
 /**
@@ -72,9 +73,23 @@ export default async function RootLayout({ children }) {
   // nonce-based CSP requires.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
+  // i18n phase 1: resolve the visitor's preferred locale. Reading cookies adds no
+  // cost here because the nonce read above already makes the tree dynamic.
+  //
+  // `lang` deliberately stays `en` for now. `lang` describes the language the
+  // document is actually written in, and every string on screen is still English;
+  // announcing `fr` over English text would make a screen reader pronounce it as
+  // French, which is an accessibility regression dressed up as a feature. The
+  // preference is carried in `data-locale`, and `lang` flips to it in the phase
+  // that actually translates the strings. `dir` follows the same rule, so Arabic
+  // does not mirror a layout that is still LTR-authored.
+  const locale = await readLocale();
+
   return (
     <html
       lang="en"
+      dir="ltr"
+      data-locale={locale}
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >

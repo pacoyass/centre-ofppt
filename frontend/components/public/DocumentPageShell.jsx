@@ -70,11 +70,22 @@ export function DocumentPageShell({
   intro,
   sections = [],
   width = "prose",
+  lang,
+  dir,
+  headerLabels,
+  footerLabels,
   children,
 }) {
   return (
-    <WebsiteLayout>
+    <WebsiteLayout headerLabels={headerLabels} footerLabels={footerLabels}>
       <div
+        // The document body can be in a different language from the site chrome
+        // around it, and `lang` must describe the text it actually wraps.
+        // `WebsiteLayout`'s navbar and footer keep the document language
+        // (`<html lang>`); a translated page marks its own content rather than
+        // declaring the whole page to be a language the chrome is not written in.
+        lang={lang}
+        dir={dir}
         className={cn(
           "mx-auto px-6 py-16 lg:px-8",
           WIDTHS[width] ?? WIDTHS.prose,

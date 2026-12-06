@@ -1,13 +1,13 @@
 import Link from "next/link";
 
 import { ToposWordmark } from "@/components/brand/ToposWordmark";
+import { DEFAULT_FOOTER_LABELS } from "@/lib/i18n/chrome";
 
 /**
  * Kept as its own quoted literal: the public-surface contract test asserts that
  * this file still reaches the login route, and a template with a query string
  * would not satisfy a plain `"/auth/login"` search.
  */
-const LOGIN_HREF = "/auth/login";
 
 /**
  * Three groups, not four link farms.
@@ -17,34 +17,6 @@ const LOGIN_HREF = "/auth/login";
  * cannot: the two sign-in doors (which differ), the legal pages, and where the
  * work actually happens. Everything here resolves.
  */
-const COLUMNS = [
-  {
-    title: "Sections",
-    links: [
-      { label: "What it does", href: "#platform" },
-      { label: "Who it is for", href: "#who" },
-      { label: "How it works", href: "#how" },
-      { label: "Security", href: "#security" },
-    ],
-  },
-  {
-    // Two doors, matching the header: the generic "Sign in" sent every visitor
-    // to the email form, which is not where a student's first credential works.
-    title: "Sign in",
-    links: [
-      { label: "Student Space", href: `${LOGIN_HREF}?space=student` },
-      { label: "Teacher Space", href: `${LOGIN_HREF}?space=teacher` },
-    ],
-  },
-  {
-    title: "Documents",
-    links: [
-      { label: "Privacy policy", href: "/privacy" },
-      { label: "Terms of service", href: "/terms" },
-      { label: "Security audit", href: "/threat-model" },
-    ],
-  },
-];
 
 /**
  * The public website footer.
@@ -58,9 +30,13 @@ const COLUMNS = [
  * hero and on the primary action, and a footer that competes pulls the eye away
  * from both.
  */
-export function SiteFooter({ homeAnchors = false }) {
+export function SiteFooter({
+  homeAnchors = false,
+  labels = DEFAULT_FOOTER_LABELS,
+}) {
   const href = (value) =>
     homeAnchors || !value.startsWith("#") ? value : `/${value}`;
+  const columns = labels.columns;
 
   return (
     <footer className="border-t border-topos-line bg-topos-canvas">
@@ -69,13 +45,11 @@ export function SiteFooter({ homeAnchors = false }) {
           <div className="md:col-span-5">
             <ToposWordmark size="sm" />
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-topos-ink-muted">
-              An academic workspace for computer-networks teaching: classes,
-              assessments, published results and appeals — with the record of
-              who did what.
+              {labels.tagline}
             </p>
           </div>
 
-          {COLUMNS.map((column) => (
+          {columns.map((column) => (
             <nav
               key={column.title}
               aria-label={column.title}
@@ -102,10 +76,10 @@ export function SiteFooter({ homeAnchors = false }) {
 
         <div className="mt-12 flex flex-col gap-2 border-t border-topos-line pt-5 sm:flex-row sm:items-center sm:justify-between">
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-topos-ink-subtle">
-            TOPOS · academic workspace · 2026
+            {labels.meta}
           </p>
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-topos-ink-subtle">
-            PASETO v4 · WebAuthn · server-side grading
+            {labels.tech}
           </p>
         </div>
       </div>
