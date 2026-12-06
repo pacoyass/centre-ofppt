@@ -14,11 +14,14 @@ import {
   recoveryVerifyLimiter,
   refreshLimiter,
   resetPasswordLimiter,
+  suspensionAppealGrantReadLimiter,
+  suspensionAppealLimiter,
   verifyEmailLimiter,
 } from '../../../core/middlewares/rate-limit.middleware.js';
 import { validate } from '../../../core/middlewares/validate.middleware.js';
 import { AuthController } from '../controllers/auth.controller.js';
 import { DeviceController } from '../controllers/device.controller.js';
+import { SuspensionAppealController } from '../controllers/suspension-appeal.controller.js';
 import {
   checkBreachSchema,
   completeInvitationSchema,
@@ -42,6 +45,10 @@ import {
   studentSetupSchema,
   verifyEmailSchema,
 } from '../schemas/auth.schemas.js';
+import {
+  suspensionAppealGrantSchema,
+  suspensionAppealTokenSchema,
+} from '../schemas/suspension-appeal.schemas.js';
 
 const router = Router();
 
@@ -103,6 +110,26 @@ router.post(
   verifyEmailLimiter,
   validate(verifyEmailSchema),
   AuthController.verifyEmail,
+);
+// Public, no-session appeal-link flow. The read is non-consuming so mail
+// scanners cannot burn a link; only the explicit exchange removes it.
+router.post(
+  '/suspension-appeal/status',
+  suspensionAppealLimiter,
+  validate(suspensionAppealTokenSchema),
+  SuspensionAppealController.inspect,
+);
+router.post(
+  '/suspension-appeal/confirm',
+  suspensionAppealLimiter,
+  validate(suspensionAppealTokenSchema),
+  SuspensionAppealController.exchange,
+);
+router.post(
+  '/suspension-appeal/grant-status',
+  suspensionAppealGrantReadLimiter,
+  validate(suspensionAppealGrantSchema),
+  SuspensionAppealController.validateGrant,
 );
 // The two password-reset routes used to share one limiter instance, and therefore
 // one 3-per-hour counter and one store namespace: a request to either endpoint

@@ -1183,11 +1183,27 @@ export class AuthService {
       throw new BadRequestError('Invalid or expired verification token');
     }
 
+    // A verification link is not a way back from an administrative suspension.
+    //
+    // Every account-creation path starts `isActive: true`: `createAccount`
+    // defaults it (`core/identity/create-account.js`), the student path passes
+    // `true` explicitly, and the invitation path omits it and therefore takes the
+    // default. So `isActive: false` on this row cannot mean "new and unverified"
+    // — it can only be an administrator's suspension. Marking the address
+    // verified is still correct and still happens; reactivating the account is
+    // not, and would let a confirmation e-mail sent before the suspension undo
+    // the decision that followed it.
+    const account = await prisma.user.findUnique({
+      where: { id: vToken.userId },
+      select: { isActive: true },
+    });
+
     await prisma.user.update({
       where: { id: vToken.userId },
       data: {
         emailVerified: new Date(),
-        isActive: true, // Activate the account
+        // Untouched when the account is suspended; otherwise unchanged behaviour.
+        ...(account?.isActive === false ? {} : { isActive: true }),
       },
     });
 

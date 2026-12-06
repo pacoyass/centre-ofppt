@@ -26,6 +26,10 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined }),
+}));
+
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }) => (
     <a href={href} {...rest}>
@@ -50,6 +54,7 @@ vi.mock("@/actions/auth-queries", () => ({
   fetchUser: vi.fn(),
   getInvitationStatus: vi.fn(),
   getSession: vi.fn(),
+  getSuspensionAppealGrantStatus: vi.fn(),
 }));
 
 vi.mock("@/components/notifications/NotificationBell", () => ({
@@ -62,7 +67,11 @@ vi.mock("@/components/theme-toggle", () => ({
   ),
 }));
 
-import { getSession } from "@/actions/auth-queries";
+import {
+  fetchUser,
+  getSession,
+  getSuspensionAppealGrantStatus,
+} from "@/actions/auth-queries";
 import AppealPage from "@/app/appeal/page";
 import PrivacyPage, { metadata as privacyMetadata } from "@/app/privacy/page";
 import TermsPage, { metadata as termsMetadata } from "@/app/terms/page";
@@ -132,6 +141,8 @@ const LEGAL_PAGES = [
 beforeEach(() => {
   vi.clearAllMocks();
   getSession.mockResolvedValue(null);
+  fetchUser.mockResolvedValue(null);
+  getSuspensionAppealGrantStatus.mockResolvedValue({ valid: true });
 });
 
 describe("Turn 316 — the four public pages render the shared website frame", () => {
@@ -142,8 +153,8 @@ describe("Turn 316 — the four public pages render the shared website frame", (
     expectNoDashboardChrome();
   });
 
-  it("wraps /appeal in WebsiteLayout", () => {
-    render(<AppealPage />);
+  it("wraps /appeal in WebsiteLayout", async () => {
+    render(await AppealPage());
     expectWebsiteFrame();
     expectSharedFooter();
     expectNoDashboardChrome();
@@ -248,8 +259,8 @@ describe("Turn 316 — page content survived the frame change", () => {
     expect(screen.queryByText("3/5 passed")).not.toBeInTheDocument();
   });
 
-  it("keeps the appeal notice and its only route out", () => {
-    render(<AppealPage />);
+  it("keeps the appeal notice and its only route out", async () => {
+    render(await AppealPage());
     expect(
       screen.getByRole("heading", { level: 1, name: "Account Suspended" }),
     ).toBeInTheDocument();

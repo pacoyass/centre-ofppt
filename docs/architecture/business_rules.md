@@ -509,7 +509,7 @@ percentage = maxScore > 0 ? round(score / maxScore × 100, 2) : 0
 | BR-8.1 | **[C]** A student can appeal a specific question's grade or the overall grade of an attempt they own. |
 | BR-8.2 | **[P]** Preconditions: attempt `GRADED`, result `publishedAt` set, no `VOID`, within the appeal window. |
 | BR-8.3 | **[P]** Appeal window: `[result.publishedAt, result.publishedAt + version.appealWindowDays]`. Default 7 days (**[O-6]**). |
-| BR-8.4 | **[P]** One open appeal per `(attempt, QUESTION, answer)` and one per `(attempt, OVERALL)`. Rejected with `409` while a previous one is `SUBMITTED` or `UNDER_REVIEW`. After `REJECTED`/`CLOSED`/`WITHDRAWN`, a new appeal is allowed only if the teacher explicitly enables re-appeal (**[O-12]**; default: not allowed). |
+| BR-8.4 | **[P]** One open appeal per `(attempt, QUESTION, answer)` and one per `(attempt, OVERALL)`. Rejected with `409` while a previous one is `SUBMITTED` or `UNDER_REVIEW`. After `REJECTED`/`CLOSED`/`WITHDRAWN`, a new appeal is **never** allowed: **a decision is final** (owner decision 2026-12-06, closing `O-12`). There is no teacher-facing re-appeal toggle and none is planned; `@@unique([attemptId, scope, answerId])` enforces the same answer at the storage layer. |
 | BR-8.5 | **[P]** `studentMessage` is required (20–4 000 chars). |
 | BR-8.6 | **[P]** The student may append messages while the appeal is `SUBMITTED`/`UNDER_REVIEW` and may withdraw while `SUBMITTED`. *(**Implemented 2026-12-03, owner decisions:** a message is **1–4 000 characters**; **both sides** may write while `SUBMITTED`/`UNDER_REVIEW` and every other status answers `409 APPEAL_NOT_DECIDABLE`; a student writes `STUDENT_VISIBLE` only and asking for `INTERNAL` is **refused** (`403`), while the teacher may choose either (BR-8.15); `authorSide` comes from the session, never the body. Withdrawal is `SUBMITTED` only — `UNDER_REVIEW` included in the refusal — answers `409 APPEAL_NOT_WITHDRAWABLE` otherwise, and `WITHDRAWN` is terminal: it frees **no** scope, so `@@unique([attemptId, scope, answerId])` still refuses a second appeal for that scope, the same default O-12 gives a rejection.)* |
 | BR-8.7 | **[P]** A student may never change the score or the appeal status. |
@@ -603,6 +603,6 @@ stateDiagram-v2
 | **O-9** | Question-score floor: `0` (chosen) vs allowing negative question scores | BR-6.4, § 6.4 |
 | **O-10** | Manual override outside appeals | BR-6.9 |
 | **O-11** | ~~"Close now" mutating `closeAt` on a published version vs always creating a new version~~ — **resolved 2026-11-29 by owner decision `P0-4`**: neither. Closure is stored in `Assessment.closedAt`; the published version is never mutated | BR-4.15 |
-| **O-12** | Re-appeal after rejection | BR-8.4 |
+| **O-12** | ~~Re-appeal after rejection~~ — **closed 2026-12-06: a decision is final, no re-appeal and no toggle** | BR-8.4 |
 | **O-3** | ~~Student identifier authority~~ — **closed by `DEC-4` (2026-11-02)**: backend-generated internal student number, no government identifier | BR-2.10…BR-2.13, BR-3.14 |
 | **O-7** | Credential delivery for imported students | BR-3.22, BR-3.25 |

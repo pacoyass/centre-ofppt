@@ -180,3 +180,26 @@ export function mapToInvitationAcceptanceDTO(data) {
     roleName: typeof data?.roleName === "string" ? data.roleName : null,
   };
 }
+
+/** The public appeal status reveals only whether the opaque link is usable. */
+export function mapToSuspensionAppealStatusDTO(data) {
+  return { valid: data?.valid === true };
+}
+
+/**
+ * The grant is a one-time server-to-server credential. This DTO is consumed by
+ * the Server Action solely to write an HttpOnly cookie; it is never rendered.
+ */
+export function mapToSuspensionAppealGrantDTO(data) {
+  return {
+    valid: data?.valid === true,
+    grantToken:
+      data?.valid === true && typeof data?.grantToken === "string"
+        ? data.grantToken
+        : null,
+    expiresAt:
+      data?.valid === true && typeof data?.expiresAt === "string"
+        ? data.expiresAt
+        : null,
+  };
+}

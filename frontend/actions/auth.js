@@ -7,7 +7,9 @@ import { redirect } from "next/navigation";
 // ---- Data access (internal, NOT imported by components) ----
 import {
   completeInvitationDAL,
+  exchangeSuspensionAppealLinkDAL,
   verifySession as getSessionDAL,
+  inspectSuspensionAppealLinkDAL,
   subscribePushDAL,
   unsubscribePushDAL,
   uploadAvatarDAL,
@@ -1455,6 +1457,38 @@ export async function completeInvitationAction(_prevState, formData) {
       result.message || "Your account has been created. Sign in to continue.",
     roleName: result.data?.roleName ?? null,
   };
+}
+
+/** Read-only action; the email token remains usable until explicit confirmation. */
+export async function inspectSuspensionAppealLinkAction(_prevState, formData) {
+  const token = formData.get("token");
+  const result = await inspectSuspensionAppealLinkDAL(token);
+  if (result.error) return { state: "unavailable" };
+  return { state: result.data.valid ? "valid" : "invalid" };
+}
+
+/**
+ * Explicitly consumes the email token and stores its restricted grant only in
+ * an HttpOnly cookie. The raw grant is never returned to the Client Component.
+ */
+export async function confirmSuspensionAppealLinkAction(_prevState, formData) {
+  const token = formData.get("token");
+  const result = await exchangeSuspensionAppealLinkDAL(token);
+  if (result.error) return { state: "unavailable" };
+  if (!result.data.valid || !result.data.grantToken) {
+    return { state: "invalid" };
+  }
+
+  const cookieStore = await cookies();
+  cookieStore.set("suspensionAppealGrant", result.data.grantToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/appeal",
+    maxAge: 15 * 60,
+  });
+
+  redirect("/appeal");
 }
 
 /**

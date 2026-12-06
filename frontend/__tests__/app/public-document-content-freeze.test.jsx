@@ -33,6 +33,10 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined }),
+}));
+
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }) => (
     <a href={href} {...rest}>
@@ -57,6 +61,7 @@ vi.mock("@/actions/auth-queries", () => ({
   fetchUser: vi.fn(),
   getInvitationStatus: vi.fn(),
   getSession: vi.fn(),
+  getSuspensionAppealGrantStatus: vi.fn(),
 }));
 
 vi.mock("@/components/notifications/NotificationBell", () => ({
@@ -67,7 +72,11 @@ vi.mock("@/components/theme-toggle", () => ({
   ModeToggle: () => null,
 }));
 
-import { getSession } from "@/actions/auth-queries";
+import {
+  fetchUser,
+  getSession,
+  getSuspensionAppealGrantStatus,
+} from "@/actions/auth-queries";
 import AppealPage from "@/app/appeal/page";
 import PrivacyPage from "@/app/privacy/page";
 import TermsPage from "@/app/terms/page";
@@ -127,6 +136,8 @@ function controlRows(section) {
 beforeEach(() => {
   vi.clearAllMocks();
   getSession.mockResolvedValue(null);
+  fetchUser.mockResolvedValue(null);
+  getSuspensionAppealGrantStatus.mockResolvedValue({ valid: true });
 });
 
 it("keeps every word of the privacy policy", () => {
@@ -381,8 +392,8 @@ it("keeps the audit's closing disclosure", () => {
   );
 });
 
-it("keeps the appeal notice and its instructions", () => {
-  render(<AppealPage />);
+it("keeps the appeal notice and its instructions", async () => {
+  render(await AppealPage());
 
   expect(
     screen.getByRole("heading", { level: 1, name: "Account Suspended" }),

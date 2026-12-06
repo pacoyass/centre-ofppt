@@ -137,6 +137,22 @@ describe('email verification accepts only GENERAL', () => {
     expect(db.tokens).toHaveLength(0);
   });
 
+  it('verifies a suspended account email without reactivating the account', async () => {
+    const { rawToken } = seedToken('GENERAL');
+    const { default: prisma } = await import('../core/config/prisma.js');
+    prisma.user.findUnique.mockResolvedValue({ isActive: false });
+
+    await expect(AuthService.verifyEmail(rawToken)).resolves.toMatchObject({
+      success: true,
+    });
+
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: USER_ID },
+      data: { emailVerified: expect.any(Date) },
+    });
+    expect(db.tokens).toHaveLength(0);
+  });
+
   it('refuses an MFA_RECOVERY token, and consumes nothing', async () => {
     const { rawToken } = seedToken('MFA_RECOVERY');
 

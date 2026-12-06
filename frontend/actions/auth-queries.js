@@ -12,6 +12,7 @@ import {
   getSecuritySnapshot as getDALSecuritySnapshot,
   getUser as getDALUser,
   verifySession as getSessionDAL,
+  validateSuspensionAppealGrantDAL,
 } from "@/data-access/auth/dal";
 import { getCsrfConfig } from "@/lib/actions";
 import { SessionBackendUnavailableError } from "@/lib/auth/session";
@@ -66,6 +67,11 @@ export async function getInvitationStatus(token) {
   if (result.error) return { state: "unavailable", roleName: null };
 
   return result.data;
+}
+
+/** Only a valid, unexpired grant for a still-suspended account opens /appeal. */
+export async function getSuspensionAppealGrantStatus(grantToken) {
+  return validateSuspensionAppealGrantDAL(grantToken);
 }
 
 export async function fetchActivityLogs() {

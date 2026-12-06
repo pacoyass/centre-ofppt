@@ -350,14 +350,41 @@ export class EmailService {
     );
   }
 
+  /**
+   * The suspension notice, and the only route to an appeal.
+   *
+   * ## Why this one does not consult `shouldSendEmail`
+   *
+   * Every other message here honours the recipient's notification preferences.
+   * This one is **transactional**: it carries the single per-account appeal link,
+   * and without it a suspended account has no way to appeal at all. An
+   * account-status opt-out is a preference about *notifications*, and letting it
+   * suppress this message would turn a delivery preference into a denial of the
+   * appeal path. So the send is unconditional, and that is a deliberate policy
+   * decision rather than an oversight — `sendAccountActivatedEmail` below keeps
+   * its preference check, so the pair is not symmetric on purpose.
+   *
+   * The third parameter is retained so the positional call contract is unchanged,
+   * but it is deliberately not consulted — hence the leading underscore. The
+   * caller supplies it correctly now (the controller used to pass `undefined`),
+   * and it names the account this notice concerns.
+   *
+   * `appealUrl` is required. It is built by the caller from the trusted
+   * `APP_URL` origin, never from the request's `Host` or forwarding headers, so a
+   * spoofed Host cannot re-point the link in a real user's mailbox.
+   */
   static async sendSuspensionEmail(
     to,
-    { reason, ipAddress, userAgent },
-    userId = null,
+    { reason, ipAddress, userAgent, appealUrl },
+    _userId = null,
   ) {
-    if (userId && !(await shouldSendEmail(userId, 'sendSuspensionEmail')))
-      return;
-    const appealUrl = `${config.appUrl}/appeal`;
+    if (typeof appealUrl !== 'string' || appealUrl.length === 0) {
+      // Fail loudly rather than mail a suspension notice with no way to appeal.
+      throw new Error(
+        'sendSuspensionEmail requires the per-account appealUrl (built from APP_URL)',
+      );
+    }
+
     const content = `
       <h1 class="heading" style="color: #f87171;">Account Suspended</h1>
       <p class="text">Your account has been suspended by an administrator.</p>

@@ -44,10 +44,10 @@ const { Decimal } = Prisma;
  * An appeal requires a `GRADED`, non-`VOID` attempt whose **result is published**
  * and whose `publishedAt + appealWindowDays` has not passed. Duplicates are
  * refused with `409 APPEAL_ALREADY_OPEN` while a previous one is open. A
- * previous appeal in a terminal state is refused too — `re-appeal` is the open
- * question **O-12** whose default is "not allowed", and the schema's
- * `@@unique([attemptId, scope, answerId])` enforces the same default. A `VOID`
- * attempt cannot be appealed at all.
+ * previous appeal in a terminal state is refused too: **re-appeal is closed by
+ * owner decision (2026-12-06) — a decision is final** — and the schema's
+ * `@@unique([attemptId, scope, answerId])` enforces the same answer at the
+ * storage layer. A `VOID` attempt cannot be appealed at all.
  *
  * ## Changing a score (BR-8.11, BR-8.12, BR-8.17)
  *
@@ -431,10 +431,11 @@ export class AppealsService {
       }
 
       if (previous.length > 0) {
-        // O-12: re-appeal after a decision is not enabled by default. No
-        // dedicated code exists, so the 409 carries the explanation.
+        // Owner decision 2026-12-06 (closing O-12): a decision is final. There is
+        // no re-appeal and no teacher-facing toggle, so the 409 carries the whole
+        // explanation.
         throw new ConflictError(
-          'A previous appeal on this was already decided, and re-appealing is not enabled',
+          'A previous appeal on this was already decided, and a decision is final',
         );
       }
 
@@ -1136,9 +1137,10 @@ export class AppealsService {
    *
    * The row is updated, never deleted: `Attempt`, `Answer` and the ledger stay
    * untouched, and `@@unique([attemptId, scope, answerId])` still holds — so the
-   * same scope cannot be appealed again. That is the same answer O-12 gives for a
-   * rejected appeal ("re-appeal only if the teacher enables it; default no"), and
-   * `createAppeal` refuses it explicitly. Withdrawal changes no grade, so it also
+   * same scope cannot be appealed again. That matches the owner decision of
+   * 2026-12-06 (closing O-12): a decision is final, there is no re-appeal and no
+   * teacher toggle, and `createAppeal` refuses it explicitly. Withdrawal changes
+   * no grade, so it also
    * writes **no** `GradeHistory` row and leaves `decisionMessage`/`decidedAt`/
    * `decidedByUserId` `NULL`: those columns mean *a teacher decided*, and a
    * withdrawal is not a decision.

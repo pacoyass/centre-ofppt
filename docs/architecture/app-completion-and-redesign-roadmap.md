@@ -188,15 +188,83 @@ Use semantic success, warning, danger, and information colors only for their mea
 | After Phase 6 | Redesign passes accessibility, responsive, RTL/LTR, and role-navigation checks. |
 | Before release | Phase 7 gates pass; no unresolved critical security, data-integrity, or access-control issue remains. |
 
-## Open decisions to resolve before dependent implementation
+## Decisions — recorded 2026-12-06
 
-These are product decisions, not coding assumptions:
+These were open product questions. They are now owner decisions, and dependent
+work is scoped against them rather than assumed.
 
-1. Approve the palette against the official centre/OFPPT brand assets, if any.
-2. Confirm the required launch languages and whether users can switch language per account or per session.
-3. Ratify grading policy, partial credit, result visibility, appeal window, reviewer, and appeal finality before Phase 4.
-4. Confirm whether students self-enroll, receive teacher-managed enrollment only, or use both; follow the existing business rules until an owner decision changes them.
-5. Define the production test-account and staging-data procedure without using live student personal data.
+### 1. Palette vs official OFPPT brand — awaiting assets
+
+The owner will supply the official centre/OFPPT brand assets. Until they arrive,
+the shipped **Ink & Bone** palette stands unchanged; no colour work is planned
+against an imagined brand. When the assets land, the work is: map the brand
+colours onto the existing design tokens, re-measure contrast (the AA gate in
+`__tests__/components/contrast.test.js`), and update
+`brand_strategy_phase1_2.md`. **Not a release blocker** — the current palette is
+internally consistent and AA-verified.
+
+### 2. Launch languages — French, Arabic, English; French is the default
+
+This is a substantial feature, not a configuration change, and it is recorded here
+so it is neither forgotten nor half-built. Current state, measured: there is **no
+i18n layer at all** — no i18n dependency, zero locale files, zero translation
+calls, and `app/layout.js:77` hard-codes `lang="en"`. Every string is English and
+inline.
+
+Scoped phases, in order:
+
+1. **Foundation** — a locale segment in the route tree, `fr` as the default
+   locale, a message-catalogue format, one lookup helper. No visible change beyond
+   the URL shape and `<html lang>`.
+2. **Shell and public pages** — website frame, legal pages, auth pages.
+3. **Workspaces** — account, teacher, admin, superadmin.
+4. **Arabic and RTL** — `dir="rtl"`, logical CSS properties, mirrored icons and
+   spacing. Arabic is the only RTL locale and the phase most likely to expose
+   layout assumptions, so it follows the catalogue rather than the foundation.
+5. **Formatting** — dates, numbers, and the `Decimal` grades paths, which
+   currently format for `en`.
+
+Deliberately out of scope until phase 5 planning: translating **stored content**
+(question text, class names). That is data, not UI strings, and needs its own
+decision.
+
+**Switching:** per-account persistence, overridable per session, with French as
+the default for a visitor with no preference — which answers the original
+"per account or per session" question as *both, in that order of precedence*.
+
+### 3. Grading policy — ratified, plus one new rule
+
+Most of this was already fixed in code and in `business_rules.md`, so the decision
+ratifies it rather than changing it:
+
+| Item | Decision | Where it already lived |
+|---|---|---|
+| Result visibility | `resultsVisibility` snapshotted per version, default **MANUAL** | BR-7.1–7.8, `schema.prisma` |
+| Partial credit | **Allowed** via Mode B (`TOKEN_GROUPS`); exact-only modes stay full-credit deliberately | BR-6 `:343`, `:372` |
+| Appeal window | **7 days** by default (`appealWindowDays @default(7)`), enforced as `[publishedAt, publishedAt + N]` | BR-8.3, `appeals.service.js:403-406` |
+| Reviewer | **The owning teacher** — `authorize('TEACHER')` plus ownership | `appeals.routes.js:35,67,76` |
+| Appeal finality | **Final — no re-appeal.** ← the one new rule | previously unenforced |
+
+Finality means a second appeal against the same result is refused once a decision
+exists (`ACCEPTED` / `REJECTED` / `CLOSED`), and `CLOSED` is terminal.
+
+### 4. Student enrollment — teacher/admin-managed only
+
+Already true in code, now ratified: **public self-registration does not exist**
+(`POST /register` was removed in Phase 3 —
+`docs/architecture/registration_removal_phase3.md`). Accounts come into existence
+only through invitation acceptance (`invitation.service.js`) or teacher/admin
+provisioning of an imported roster (`student.service.js` → `createAccount`), and
+`UserRoleAssignment.assignedById` records who granted the role. There is no
+self-enroll path and none is planned.
+
+### 5. Staging and test accounts — procedure approved and documented
+
+Written up in `docs/deployment/DEPLOY.md` § *Staging and test accounts*: a
+separate database and a separate `APP_URL`, demo accounts created only through
+`ALLOW_DEMO_SEED=true`, `ENABLE_TEST_ROUTES` left `false` outside local
+development, and **no real student personal data anywhere in staging** — fixtures
+are generated, never copied from production.
 
 ## Source references
 

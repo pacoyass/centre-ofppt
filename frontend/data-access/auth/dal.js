@@ -13,6 +13,8 @@ import {
   mapToPasskeyDTO,
   mapToProfileDTO,
   mapToSessionDTO,
+  mapToSuspensionAppealGrantDTO,
+  mapToSuspensionAppealStatusDTO,
 } from "./dto";
 
 const REFRESH_THRESHOLD_MS = 15_000; // 15s proactive refresh limit
@@ -533,4 +535,69 @@ export async function completeInvitationDAL({ token, password }) {
     console.error("[Auth DAL] completeInvitation failed:", error);
     return { error: "network" };
   }
+}
+
+async function postSuspensionAppeal(path, payload) {
+  const csrf = await getCsrfConfig();
+  if (csrf.message) return { error: csrf.message };
+
+  try {
+    const response = await fetch(
+      `${config.API_BASE_URL}/auth/suspension-appeal/${path}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf.csrfToken,
+          Cookie: csrf.cookieHeader,
+        },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+      },
+    );
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || body.status !== "success") {
+      return { error: "Unable to verify this appeal link." };
+    }
+    return { data: body.data };
+  } catch (error) {
+    console.error("[Auth DAL] Suspension appeal request failed:", error);
+    return { error: "Unable to reach the account service." };
+  }
+}
+
+/** Read-only: checking a link never consumes it, so mail scanners are harmless. */
+export async function inspectSuspensionAppealLinkDAL(token) {
+  if (typeof token !== "string" || !token || token.length > 256) {
+    return { data: { valid: false } };
+  }
+  const result = await postSuspensionAppeal("status", { token });
+  return result.error
+    ? result
+    : { data: mapToSuspensionAppealStatusDTO(result.data) };
+}
+
+/** Exchanges the email-link token for a short-lived, restricted page grant. */
+export async function exchangeSuspensionAppealLinkDAL(token) {
+  if (typeof token !== "string" || !token || token.length > 256) {
+    return { data: { valid: false, grantToken: null, expiresAt: null } };
+  }
+  const result = await postSuspensionAppeal("confirm", { token });
+  return result.error
+    ? result
+    : { data: mapToSuspensionAppealGrantDTO(result.data) };
+}
+
+/** Revalidates the server-only grant cookie against current account status. */
+export async function validateSuspensionAppealGrantDAL(grantToken) {
+  if (
+    typeof grantToken !== "string" ||
+    !grantToken ||
+    grantToken.length > 256
+  ) {
+    return { valid: false };
+  }
+  const result = await postSuspensionAppeal("grant-status", { grantToken });
+  if (result.error) return { valid: false };
+  return mapToSuspensionAppealStatusDTO(result.data);
 }

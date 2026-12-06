@@ -248,6 +248,51 @@ export const invitationCompletionLimiter = rateLimit({
 });
 
 /**
+ * Limits appeal-link inspection and exchange by the opaque credential itself.
+ * Next is the only browser-facing caller, so an IP bucket would be shared by
+ * every visitor behind the frontend server. The grant and link token are each
+ * unguessable; HMAC-derived keys keep their values out of the Redis key space.
+ */
+export const suspensionAppealLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  keyGenerator: async (req, res) => {
+    const token =
+      (typeof req.body?.token === 'string' && req.body.token.trim()) ||
+      (typeof req.body?.grantToken === 'string' && req.body.grantToken.trim());
+
+    if (token) return deriveInvitationRateLimitKey(token);
+    return hashedAddressKey(req, res);
+  },
+  handler: (req, res, _next, options) =>
+    sendRateLimitedResponse(req, res, options),
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createStore('suspension-appeal'),
+});
+
+// Page rendering revalidates the HttpOnly grant on every request. Give that
+// high-entropy cookie a separate, higher read budget so ordinary reloads do not
+// exhaust the stricter link-inspection / one-time-exchange budget above.
+export const suspensionAppealGrantReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  keyGenerator: async (req, res) => {
+    const token =
+      typeof req.body?.grantToken === 'string'
+        ? req.body.grantToken.trim()
+        : '';
+    if (token) return deriveInvitationRateLimitKey(token);
+    return hashedAddressKey(req, res);
+  },
+  handler: (req, res, _next, options) =>
+    sendRateLimitedResponse(req, res, options),
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createStore('suspension-appeal-grant-read'),
+});
+
+/**
  * Permissive rate limiter for token refresh endpoint.
  * Allows frequent legitimate refresh attempts from authenticated users.
  * Scoped by session (refresh token) to prevent cross-device coupling.

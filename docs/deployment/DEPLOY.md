@@ -358,3 +358,52 @@ unmet until both are closed; do not flip it on the strength of delivery alone.
 | API exits with `ERR_MODULE_NOT_FOUND` for a file under `/app/prisma/` | `src` imports from outside itself; the image must carry that file | already handled in `backend/Dockerfile`; re-check it if a new cross-directory import is added |
 | Frontend build fails mentioning `SENTRY_AUTH_TOKEN` and a missing org or project | only the token was set — see §10 | set `SENTRY_ORG` and `SENTRY_PROJECT` too, or unset the token |
 | Sentry receives no events although the DSNs are set | the DSN reached the image as a build arg, not runtime | `NEXT_PUBLIC_*` is frozen at build time (§8.1): rebuild the frontend image |
+
+## 11. Staging and test accounts
+
+Approved 2026-12-06. The rule this section exists to enforce: **staging never
+holds real student personal data.**
+
+### Separate everything
+
+Staging is its own stack, not a mode of production:
+
+- its own database (`topos_staging`), its own volume, its own `ALLOW_DEMO_SEED`;
+- its own `APP_URL` and its own hostname — never the production origin, because
+  `APP_URL` is what the suspension-appeal and password-reset links are built from
+  and a shared value would mail production users staging links;
+- its own `CSRF_SECRET`, `AUTH_PEPPER`, `INTERNAL_ACTION_SECRET`,
+  `RATE_LIMIT_KEY_SECRET` and PASETO keypair. **Never copy production secrets
+  into staging**; a staging leak must not be a production leak.
+
+### Creating accounts
+
+Two ways, both deliberate:
+
+1. **Demo accounts** — `ALLOW_DEMO_SEED=true` on a one-shot `npm run seed:demo`,
+   then set it back to `false`. It is `false` by default and the app refuses to
+   start in production with demo seeding enabled. These accounts have generated
+   names and `@example.com` addresses that cannot receive mail.
+2. **Invitations** — the ordinary invitation flow, sent to a mailbox you control.
+   This is the only path that exercises real sign-in, and it is the one to use
+   when verifying anything auth-related.
+
+**Never** copy a production database dump into staging to "have realistic data".
+Grades, enrollments and appeal threads are personal data; a copy makes staging a
+second place to breach, and it is not covered by the retention rules that apply
+to production.
+
+### Fixtures
+
+Generate them. Roster imports in staging use synthetic CSVs built from a name
+list, not an export from the school. If a defect only reproduces against real
+data, reproduce it against a **minimised, anonymised extract** agreed with the
+data owner — and delete it when the investigation closes.
+
+### Test routes
+
+`ENABLE_TEST_ROUTES` stays `false` everywhere except a local development
+machine. When it is `true` the app exposes seeding endpoints under
+`/api/auth/test/*`, and they are reachable only when `NODE_ENV !== 'production'`.
+A staging box that sets it is a staging box anyone can seed; that is acceptable
+only if nothing real is in it — which the rules above guarantee.

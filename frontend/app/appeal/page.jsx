@@ -1,45 +1,40 @@
 import { ShieldAlert } from "lucide-react";
+import { cookies } from "next/headers";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import {
+  fetchUser,
+  getSuspensionAppealGrantStatus,
+} from "@/actions/auth-queries";
+import { SuspensionAppealLinkForm } from "@/components/auth/SuspensionAppealLinkForm";
 import { DocumentPageShell } from "@/components/public/DocumentPageShell";
+import { getPostLoginUrl } from "@/lib/auth/roles";
 
-/**
- * `/appeal` — the terminal state for a suspended account.
- *
- * ## What changed and why
- *
- * This page was a `"use client"` component that rendered a centred splash: a
- * hand-built icon circle, the title, and the appeal instructions inside a
- * `bg-card border-border rounded-xl` box. It had no state, no handler and no
- * data — the `"use client"` directive bought nothing and only pulled the page's
- * frame into the client bundle, so it is now a Server Component.
- *
- * The splash itself was the real problem. `min-h-full` on a child of a flex item
- * whose height is not definite does not fill anything, so the "centred" notice
- * was not reliably centred, and the page was a dead end with no shared frame or
- * heading hierarchy. It now uses the same document shell as the other public
- * pages: one `h1`, a real `h2` for the instructions, and one measured column.
- *
- * The danger tone is kept deliberately, and this is the one place on the public
- * site that earns it: an account suspension is a problem state, not decoration.
- * It uses `text-topos-danger` on `bg-topos-danger-soft`, not the old
- * `text-destructive` on `bg-destructive/10` — `--destructive` measures 3.27:1 on
- * the surface and fails AA at this size.
- *
- * ## What did not change
- *
- * Every word of the notice, the required subject line, the instruction to
- * include the account email address, and the "24–48 hours" response window are
- * reproduced verbatim. The only way out of the page remains the home link, which
- * is content-level navigation rather than website chrome.
- */
-export default function AppealPage() {
+export const dynamic = "force-dynamic";
+
+export default async function AppealPage() {
+  const cookieStore = await cookies();
+  const grantToken = cookieStore.get("suspensionAppealGrant")?.value;
+  const grant = await getSuspensionAppealGrantStatus(grantToken);
+  const user = await fetchUser();
+
+  if (user && user.isActive !== false && !grant.valid) {
+    redirect(getPostLoginUrl(user));
+  }
+
+  if (!grant.valid) {
+    return (
+      <DocumentPageShell eyebrow="Private page" title="Private access">
+        <p className="mb-8 max-w-[var(--topos-width-prose)] text-sm/relaxed text-topos-ink-muted">
+          This page is available only through a valid private link.
+        </p>
+        <SuspensionAppealLinkForm />
+      </DocumentPageShell>
+    );
+  }
+
   return (
     <DocumentPageShell eyebrow="Account" title="Account Suspended">
-      {/* Capped to the prose measure so the panel's right edge lines up with
-          the paragraphs below it rather than running the full container. The
-          `text-sm` is what makes that true: `ch` resolves against the element's
-          own font size, so without it the panel would measure 68ch at 16px and
-          still overhang the 14px paragraphs by ~73px. */}
       <div className="flex max-w-[var(--topos-width-prose)] items-start gap-4 rounded-topos-3 border border-topos-line bg-topos-surface p-5 text-sm sm:p-6">
         <span
           aria-hidden="true"

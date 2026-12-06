@@ -1,6 +1,8 @@
+import { config } from '../../../core/config/index.js';
 import prisma from '../../../core/config/prisma.js';
 import { BadRequestError } from '../../../core/errors/errors.js';
 import { EmailService } from '../../../core/utils/email.service.js';
+import { TokenService } from '../../../core/utils/token.service.js';
 import { InvitationService } from '../services/invitation.service.js';
 import { NotificationService } from '../services/notification.service.js';
 import { PlatformRemindersService } from '../services/platform-reminders.service.js';
@@ -136,12 +138,15 @@ export class SuperAdminController {
       const { id } = req.params;
       const adminId = req.user.userId;
 
-      // Field list kept verbatim: `id` is deliberately NOT selected even though
-      // the suspension/activation calls below pass `user.id`, which has always
-      // been `undefined` here. Pre-existing bug, preserved on purpose.
+      // `id` was missing from this projection while the suspension and
+      // activation calls below passed `user.id`, so both branches received
+      // `undefined`. That silently skipped the recipient's email preference
+      // (`sendSuspensionEmail` only consults it when `userId` is truthy) and made
+      // a per-account appeal link impossible to build. The two calls take the
+      // address they need from the same row, so it is selected here.
       const user = await prisma.user.findUnique({
         where: { id },
-        select: { isActive: true, email: true, name: true },
+        select: { id: true, isActive: true, email: true, name: true },
       });
       if (!user) return next(new Error('User not found'));
 
@@ -153,12 +158,27 @@ export class SuperAdminController {
       );
 
       if (!newStatus) {
+        // Mint the appeal token in the same request that suspends the account,
+        // so the e-mail it is about to send always has a live link. The origin is
+        // `config.appUrl` — the trusted, production-validated APP_URL — and never
+        // the request's `Host` or forwarding headers, which a caller controls.
+        let appealUrl;
+        try {
+          const { token } = await TokenService.createSuspensionAppealToken(id);
+          // A fragment is not sent in the HTTP request, access logs or referrers.
+          // The page reads it locally and requires an explicit confirmation POST.
+          appealUrl = `${config.appUrl}/appeal#token=${encodeURIComponent(token)}`;
+        } catch (err) {
+          console.error('Failed to issue suspension appeal token:', err);
+        }
+
         EmailService.sendSuspensionEmail(
           user.email,
           {
             reason: 'Violation of terms of service.',
             ipAddress: req.ip || 'Unknown',
             userAgent: req.get('User-Agent') || 'Unknown',
+            appealUrl,
           },
           user.id,
         ).catch((err) =>
@@ -173,6 +193,13 @@ export class SuperAdminController {
           console.error('Failed to create suspension notification:', err),
         );
       } else {
+        // Reactivation ends the appeal path. A link minted for the suspension
+        // must not outlive the decision it belonged to, so its token and any
+        // grant already derived from it are removed here.
+        await TokenService.revokeSuspensionAppealTokens(id).catch((err) =>
+          console.error('Failed to revoke suspension appeal tokens:', err),
+        );
+
         EmailService.sendAccountActivatedEmail(
           user.email,
           {
