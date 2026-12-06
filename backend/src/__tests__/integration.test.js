@@ -13,6 +13,10 @@ import { UnauthorizedError } from '../core/errors/errors.js';
 
 // Mock rate-limit middleware to avoid validation errors
 vi.mock('../core/middlewares/rate-limit.middleware.js', () => ({
+  // The suspension-appeal pair: the token reader and the grant reader, kept as
+  // two limiters so a status check cannot consume the confirmation budget.
+  suspensionAppealLimiter: (_req, _res, next) => next(),
+  suspensionAppealGrantReadLimiter: (_req, _res, next) => next(),
   authLimiter: (_req, _res, next) => next(),
   refreshLimiter: (_req, _res, next) => next(),
   forgotPasswordLimiter: (_req, _res, next) => next(),

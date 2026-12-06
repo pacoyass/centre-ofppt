@@ -17,6 +17,10 @@ vi.mock('../core/utils/logger.js', () => ({
 }));
 
 vi.mock('../core/middlewares/rate-limit.middleware.js', () => ({
+  // The suspension-appeal pair: the token reader and the grant reader, kept as
+  // two limiters so a status check cannot consume the confirmation budget.
+  suspensionAppealLimiter: (_req, _res, next) => next(),
+  suspensionAppealGrantReadLimiter: (_req, _res, next) => next(),
   logoutLimiter: (_req, _res, next) => next(),
   refreshLimiter: (_req, _res, next) => next(),
   invitationCompletionLimiter: (_req, _res, next) => next(),

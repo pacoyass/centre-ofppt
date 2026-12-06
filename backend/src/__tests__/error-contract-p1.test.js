@@ -546,17 +546,19 @@ describe('no active producer keeps an inconsistent error shape', () => {
     expect(inProcess).not.toContain('res.status(429)');
     expect(distributed).not.toContain('res.status(429)');
     // `sendRateLimitedResponse(` counts the definition plus every call site:
-    // 1 definition + 13 in-process limiters (the invitation-completion limiter,
+    // 1 definition + 15 in-process limiters (the invitation-completion limiter,
     // the password-reset pair — forgot and reset are two limiters so one
-    // endpoint's counter cannot consume the other's — and the administrative
-    // reminder dispatcher), and 2 call sites in the distributed module (prose
+    // endpoint's counter cannot consume the other's — the administrative
+    // reminder dispatcher, and the suspension-appeal pair: a status check and a
+    // grant read are separate budgets so previewing a link cannot spend the
+    // confirmation quota), and 2 call sites in the distributed module (prose
     // mentions in doc comments are excluded).
     //
     // The count is meant to break when a limiter is added: a limiter whose
     // rejection does not go through this responder changes the error contract
     // silently. Bump it in the same change as the limiter.
     expect(inProcess.match(/sendRateLimitedResponse\(/g) ?? []).toHaveLength(
-      14,
+      16,
     );
     expect(distributed.match(/sendRateLimitedResponse\(/g) ?? []).toHaveLength(
       2,
