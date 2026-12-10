@@ -48,6 +48,10 @@ export function mapToAssessmentDTO(row) {
     id: row.id,
     type: TYPES.has(row.type) ? row.type : "",
     status: STATUSES.has(row.status) ? row.status : "",
+    // The version's id, because the practical-exam routes are mounted under
+    // `/assessments/:assessmentId/versions/:versionId/...` — a test result
+    // belongs to the version that was tested, never to "the current one".
+    versionId: toNullableText(version.id),
     title: toText(version.title),
     description: toNullableText(version.description),
     instructions: toNullableText(version.instructions),
