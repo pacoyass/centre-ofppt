@@ -381,7 +381,14 @@ describe('middleware ordering and early failures', () => {
       'express.json(',
       'express.urlencoded(',
       'app.use(httpLogger)',
-      "app.use('/api', globalApiLimiter)",
+      // The `/api` limiter is no longer mounted as a bare identifier: it is
+      // selected per request so the adapter's traffic is charged to its own
+      // bucket. The *call sites* are what prove the mount still sits after the
+      // correlation middleware — asserting the mount expression itself would be
+      // asserting a spelling rather than the ordering, and the previous spelling
+      // (`app.use('/api', globalApiLimiter)`) no longer exists.
+      'globalApiLimiter(req, res, next)',
+      'adapterApiLimiter(req, res, next)',
     ]) {
       const index = source.indexOf(later);
       expect(index).toBeGreaterThan(mounted);
