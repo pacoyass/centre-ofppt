@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { resolveAdapterApiUrl } from './adapter-api-url.js';
 import { resolvePublicAppUrl } from './public-url.js';
 import { resolveRateLimitKeySecret } from './rate-limit-key-secret.js';
 
@@ -106,6 +107,24 @@ const envSchema = z.object({
     .refine((value) => /^\d+$/.test(value.trim()), {
       message: 'ATTEMPT_SUBMIT_GRACE_SECONDS must be a whole number of seconds',
     }),
+
+  // --- Packet Tracer practical exams -------------------------------------
+  //
+  // The origin the automation adapter calls back on. Validated by
+  // `resolveAdapterApiUrl`, which owns the format rules and the production
+  // requirement — the same split `APP_URL` and `RATE_LIMIT_KEY_SECRET` use.
+  //
+  // Declared here so the value reaches `config` through one path that every
+  // process reads, instead of being a `process.env` read in the dispatch service
+  // and another in the adapter. It was previously documented only in
+  // `.env.example`, under the adapter's own heading, with the wrong port.
+  PACKET_TRACER_API_URL: z.string().optional(),
+  // Read only to decide whether the feature is in use at all, which is what
+  // makes the URL above required in production. The secret itself is **not**
+  // copied into `config`: `adapter-auth.middleware.js` reads it from the
+  // environment on each request, so it is never held in a module-level object
+  // that could be logged or serialised.
+  PACKET_TRACER_ADAPTER_TOKEN: z.string().optional(),
 });
 
 const env = envSchema.parse(process.env);
@@ -140,6 +159,17 @@ const rateLimitKeySecret = resolveRateLimitKeySecret(
   env.RATE_LIMIT_KEY_SECRET,
   env.NODE_ENV,
 );
+
+// The adapter's callback origin — one value both the API process and the adapter
+// process must agree on. Fails at boot in production when the feature is enabled
+// and the value is absent, rather than at the dispatch step of a teacher's test.
+const packetTracerEnabled = Boolean(env.PACKET_TRACER_ADAPTER_TOKEN);
+const adapterApiUrl = resolveAdapterApiUrl({
+  value: env.PACKET_TRACER_API_URL,
+  nodeEnv: env.NODE_ENV,
+  port: parseInt(env.PORT, 10),
+  enabled: packetTracerEnabled,
+});
 
 export const config = {
   port: parseInt(env.PORT, 10),
@@ -232,4 +262,11 @@ export const config = {
   allowDemoSeed: env.NODE_ENV !== 'production' && env.ALLOW_DEMO_SEED === true,
   corsOrigins: env.CORS_ORIGIN.split(',').map((o) => o.trim()),
   appUrl,
+  packetTracer: {
+    // Whether the practical-exam feature is configured on this deployment at all.
+    // The credential itself is deliberately absent — see the schema comment.
+    enabled: packetTracerEnabled,
+    apiUrl: adapterApiUrl.apiUrl,
+    apiUrlSource: adapterApiUrl.source,
+  },
 };

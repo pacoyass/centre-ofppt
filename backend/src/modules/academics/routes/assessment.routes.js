@@ -6,6 +6,7 @@ import {
   requirePermission,
 } from '../../../core/middlewares/auth.middleware.js';
 import { validate } from '../../../core/middlewares/validate.middleware.js';
+import packetTracerVersionRoutes from '../../packet-tracer/routes/packet-tracer-version.routes.js';
 import { AssessmentController } from '../controllers/assessment.controller.js';
 import { ResultsController } from '../controllers/results.controller.js';
 import {
@@ -150,6 +151,20 @@ router.post(
  * down, so questions are addressed by the assessment they belong to.
  */
 router.use('/:assessmentId/draft/questions', questionRoutes);
+
+/**
+ * The practical Packet Tracer part of one version — `architecture § 25`.
+ *
+ * Nested here, beside `publish-results`, because a test validates a *version*:
+ * the published version is immutable and cannot be tested at all, so addressing
+ * the version explicitly is what makes "publish only what was tested" structural
+ * rather than a rule the service has to remember. `mergeParams` inside that
+ * sub-router carries both ids down.
+ */
+router.use(
+  '/:assessmentId/versions/:versionId/packet-tracer',
+  packetTracerVersionRoutes,
+);
 
 router.post(
   '/:assessmentId/restore',

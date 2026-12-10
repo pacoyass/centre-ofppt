@@ -11,13 +11,20 @@ import {
   getRedisClient,
   isRedisAvailable,
 } from './core/config/redis.js';
+import {
+  createShutdown,
+  SHUTDOWN_SIGNALS,
+} from './core/lifecycle/graceful-shutdown.js';
 import { clientIdentity } from './core/middlewares/client-identity.middleware.js';
 import {
   csrfProtection,
   setAnonCookie,
   setCsrfCookie,
 } from './core/middlewares/csrf.middleware.js';
-import { globalApiLimiter } from './core/middlewares/distributed-limiter.middleware.js';
+import {
+  createRateLimiter,
+  globalApiLimiter,
+} from './core/middlewares/distributed-limiter.middleware.js';
 import {
   errorHandler,
   notFoundHandler,
@@ -25,7 +32,11 @@ import {
 import { requestIdMiddleware } from './core/middlewares/request-id.middleware.js';
 import { resolveOrganization } from './core/middlewares/tenant.middleware.js';
 import { assertRoleCatalogue } from './core/security/rbac-assertion.js';
-import { httpLogger, logger } from './core/utils/logger.js';
+import {
+  createCrashReporter,
+  httpLogger,
+  logger,
+} from './core/utils/logger.js';
 import { startTokenCleanupTask } from './core/utils/token-cleanup.js';
 import appealsRoutes from './modules/academics/routes/appeals.routes.js';
 import assessmentRoutes from './modules/academics/routes/assessment.routes.js';
@@ -45,11 +56,23 @@ import notificationRoutes from './modules/auth/routes/notification.routes.js';
 import superAdminRoutes from './modules/auth/routes/superadmin.routes.js';
 import testRoutes from './modules/auth/routes/test.routes.js';
 import userRoutes from './modules/auth/routes/user.routes.js';
+import {
+  isAdapterApiRequest,
+  isAdapterReportRequest,
+  isCsrfExemptAdapterPost,
+} from './modules/packet-tracer/domain/adapter-routes.js';
+import packetTracerRoutes from './modules/packet-tracer/routes/packet-tracer.routes.js';
+import { startPacketTracerOrphanSweep } from './modules/packet-tracer/services/orphan-sweep.js';
+import { startPacketTracerViewerRecovery } from './modules/packet-tracer/services/viewer-recovery.js';
 import { closeRedisConnection } from './queues/connection.js';
 import {
   closeNotificationWorker,
   initNotificationWorker,
 } from './queues/workers/notification.worker.js';
+import {
+  closePacketTracerWorker,
+  initPacketTracerWorker,
+} from './queues/workers/packet-tracer.worker.js';
 
 const app = express();
 // Configure this to the exact number of trusted reverse-proxy hops in
@@ -119,7 +142,26 @@ app.use(
   }),
 );
 app.use(cors(corsOptions));
-app.use(express.json({ limit: '1mb' }));
+
+/**
+ * Body parsing — two limits, chosen per request.
+ *
+ * The adapter's report carries the whole `.pka` Base64-encoded, so it needs a
+ * limit derived from `MAX_ARTIFACT_BYTES`; every other route keeps 1 MB. The
+ * report body is deliberately **not parsed here**: `isAdapterReportRequest` skips
+ * it so its route can run `authenticateAdapter` first and only then buffer up to
+ * `REPORT_JSON_LIMIT_BYTES`. Parsing it here would let an *unauthenticated* caller
+ * make the process buffer roughly 12 MB per request — the denial-of-service
+ * concern that a larger limit introduces if it is applied before authentication.
+ *
+ * Exactly one parser runs per request: this selection mounts each parser once, and
+ * the report path is parsed once, at its own route.
+ */
+const defaultJsonParser = express.json({ limit: '1mb' });
+app.use((req, res, next) => {
+  if (isAdapterReportRequest(req)) return next();
+  return defaultJsonParser(req, res, next);
+});
 app.use(express.urlencoded({ limit: '1mb', extended: true }));
 app.use(cookieParser());
 app.use(httpLogger);
@@ -137,12 +179,54 @@ app.use(resolveOrganization);
 app.use(clientIdentity);
 
 // Rate Limiting
-app.use('/api', globalApiLimiter);
+/**
+ * The adapter gets its own bucket.
+ *
+ * Its routes are polled every ten seconds from one address, so sharing the
+ * general `/api` budget would let ordinary student traffic refuse the adapter's
+ * next poll — a test that never starts, with a cause nowhere near the teacher who
+ * pressed Test. The class is chosen per request and both limiters stay active for
+ * everything else; no request is exempt from rate limiting.
+ */
+const adapterApiLimiter = createRateLimiter(
+  15 * 60 * 1000,
+  3000,
+  'packet-tracer-adapter',
+);
+
+app.use('/api', (req, res, next) => {
+  if (isAdapterApiRequest(req)) return adapterApiLimiter(req, res, next);
+  return globalApiLimiter(req, res, next);
+});
 
 // CSRF Protection
 app.use(setAnonCookie);
 app.use(setCsrfCookie);
+
+/**
+ * Adapter POSTs are exempt from CSRF, and why.
+ *
+ * The Packet Tracer adapter is a service, not a browser. It authenticates with a
+ * bearer shared secret (`authenticateAdapter`) and carries no cookie, so there is
+ * no ambient authority for CSRF to defend — which is the only thing CSRF
+ * protects. Without this exemption the global gate below answers every adapter
+ * POST with `403 EBADCSRFTOKEN` before the route is reached, which blocks both the
+ * claim endpoint of `watch` mode and the report endpoint that carries every
+ * verdict.
+ *
+ * The exact patterns — and the reasoning for their anchors, their single-segment
+ * run id, and their case-sensitivity — live in
+ * `modules/packet-tracer/domain/adapter-routes.js`, because the body-parser
+ * selection above must recognise the same report path. Two copies of a security
+ * pattern drift; one definition has three readers.
+ *
+ * `authenticateAdapter` remains mandatory on both routes: this skips the CSRF
+ * check and nothing else, and the exemption is evaluated before the adapter
+ * middleware, so it can never turn a missing or wrong credential into a success.
+ */
 app.use((req, res, next) => {
+  if (isCsrfExemptAdapterPost(req)) return next();
+
   const isMutation = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method);
   const isSafePath =
     req.path.includes('/auth/refresh') ||
@@ -199,6 +283,12 @@ app.use('/api/imports', importRoutes);
 // pretending.
 app.use('/api/students', studentRoutes);
 app.use('/api/assessments', assessmentRoutes);
+// Packet Tracer practical exams (architecture § 25). Two audiences on one
+// router: teachers read the template catalogue, and the automation adapter posts
+// results back on `/runs/:runId/report` under its own shared-secret chain. The
+// version-scoped routes (Test, spec) are nested inside `assessmentRoutes` so a
+// test is addressed by the version it validates.
+app.use('/api/packet-tracer', packetTracerRoutes);
 // Attempts are addressed by their own id (`GET /api/attempts/:attemptId`), so
 // they get their own router rather than a nested one. `POST /` starts an attempt
 // in the caller's own name; the two chains are documented in that file.
@@ -262,31 +352,20 @@ app.use(errorHandler);
 
 if (process.env.NODE_ENV !== 'test') {
   let server;
-  let shuttingDown = false;
 
-  const shutdown = async (reason, exitCode = 0) => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    logger.info(`[Shutdown] ${reason}`);
-
-    await Promise.allSettled([
+  const shutdown = createShutdown({
+    closeNotificationWorker,
+    closePacketTracerWorker,
+    closeServer: () =>
       new Promise((resolve) => {
         if (!server) return resolve();
         server.close(() => resolve());
       }),
-      prisma.$disconnect(),
-      closeRedisClient(),
-      // Ordered rather than raced with the connection close below: stopping the
-      // worker needs a live connection, and a race would fail its shutdown and
-      // abandon a job that was mid-flight.
-      (async () => {
-        await closeNotificationWorker();
-        await closeRedisConnection();
-      })(),
-    ]);
-
-    process.exit(exitCode);
-  };
+    disconnectDatabase: () => prisma.$disconnect(),
+    closeRedisClient,
+    closeRedisConnection,
+    logger,
+  });
 
   const start = async () => {
     // Roadmap item 1.7: fail closed before serving traffic when the role
@@ -302,7 +381,16 @@ if (process.env.NODE_ENV !== 'test') {
       // periodic sweep expires batches past their review TTL and deletes the
       // artifacts it generated under `IMPORT_TEMP_DIR` — never a foreign file.
       startImportCleanupTask();
+      // Runs orphaned mid-flight by a dead worker are recovered here, because the
+      // worker that would have failed them is the component that is gone.
+      startPacketTracerOrphanSweep();
+      // An exam viewer that outlived the process which opened it is closed here, for the
+      // same reason and with one extra detail: the viewer holds **no** state in this
+      // process — its deadline lives in `packet_tracer_viewers` — so this pass is the only
+      // thing that can finish a countdown a restart interrupted.
+      startPacketTracerViewerRecovery();
       initNotificationWorker();
+      initPacketTracerWorker();
     });
   };
 
@@ -315,24 +403,35 @@ if (process.env.NODE_ENV !== 'test') {
     void shutdown('rbac-assertion-failed', 1);
   });
 
+  // A crash handler that throws is another crash, which calls the handler again.
+  //
+  // That is exactly how a lost console became an unresponsive process: a closed
+  // stdout pipe made every console write throw `EPIPE`, the handler reported it
+  // with `logger.error` — through the same transport — and each throw re-entered
+  // the handler. 25,760 entries were written in one second and the shutdown that
+  // would have exited the process was never reached.
+  //
+  // `createCrashReporter` makes a second entry a no-op; the diagnostic it uses goes
+  // to a file plus a guarded stderr write, never through the transports that may be
+  // the reason we are here.
+  const reportCrash = createCrashReporter();
+
   process.on('uncaughtException', (err) => {
-    const msg =
-      err instanceof Error ? `${err.message}\n${err.stack}` : String(err);
-    logger.error(`SYSTEM CRASH: uncaughtException\n${msg}`);
+    if (!reportCrash('uncaughtException', err)) return;
     void shutdown('uncaughtException', 1);
   });
 
   process.on('unhandledRejection', (reason, _promise) => {
-    const msg =
-      reason instanceof Error
-        ? `${reason.message}\n${reason.stack}`
-        : String(reason);
-    logger.error(`SYSTEM CRASH: unhandledRejection\n${msg}`);
+    if (!reportCrash('unhandledRejection', reason)) return;
     void shutdown('unhandledRejection', 1);
   });
 
-  process.on('SIGTERM', () => void shutdown('SIGTERM'));
-  process.on('SIGINT', () => void shutdown('SIGINT'));
+  // Every signal that means "stop", from the list that documents which of them this
+  // platform actually delivers — on Windows `SIGTERM` never fires, `SIGINT` is Ctrl+C
+  // and `SIGHUP` is a closed console window. See `SHUTDOWN_SIGNALS`.
+  for (const signal of SHUTDOWN_SIGNALS) {
+    process.on(signal, () => void shutdown(signal));
+  }
 }
 
 export default app;

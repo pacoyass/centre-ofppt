@@ -7,9 +7,9 @@ datasource db {
 }
 
 model User {
-  id                    String              @id @default(uuid())
+  id                    String               @id @default(uuid())
   name                  String?
-  email                 String              @unique
+  email                 String               @unique
   password              String?
   // Academic domain: the one-time credential handed to a newly created student.
   // Only an Argon2id hash is ever stored (never plaintext). A non-null value
@@ -19,18 +19,18 @@ model User {
   // flow. Nullable so every existing row stays valid without a backfill.
   temporaryPasswordHash String?
   phone                 String?
-  isActive              Boolean             @default(false)
-  deviceTrackingEnabled Boolean             @default(true)
+  isActive              Boolean              @default(false)
+  deviceTrackingEnabled Boolean              @default(true)
   emailVerified         DateTime?
-  failedLoginAttempts   Int                 @default(0)
+  failedLoginAttempts   Int                  @default(0)
   lockUntil             DateTime?
-  createdAt             DateTime            @default(now())
-  updatedAt             DateTime            @updatedAt
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
   deletedAt             DateTime?
-  mfaEnabled            Boolean             @default(false)
+  mfaEnabled            Boolean              @default(false)
   mfaSecret             String?
-  mfaRecoveryPending    Boolean             @default(false)
-  emailPreferences      Json?               @default("{}")
+  mfaRecoveryPending    Boolean              @default(false)
+  emailPreferences      Json?                @default("{}")
   accounts              Account[]
   activityLogs          ActivityLog[]
   auditLogs             AuditLog[]
@@ -64,13 +64,16 @@ model User {
   decidedAppeals         Appeal[]                 @relation("AppealDecider")
   appealMessages         AppealMessage[]          @relation("AppealMessageAuthor")
 
+  // -- Packet Tracer domain back-relations (add NO columns to "users").
+  createdPacketTracerTemplates PacketTracerTemplate[] @relation("PacketTracerTemplateCreator")
+
   @@index([email])
   @@map("users")
 }
 
 model Profile {
-  id        String   @id @default(uuid())
-  userId    String   @unique
+  id        String    @id @default(uuid())
+  userId    String    @unique
   bio       String?
   avatarUrl String?
   location  String?
@@ -234,12 +237,12 @@ model PushSubscription {
 }
 
 model UserRole {
-  id          String           @id @default(uuid())
-  name        String           @unique
+  id          String               @id @default(uuid())
+  name        String               @unique
   description String?
-  isSystem    Boolean          @default(false)
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  isSystem    Boolean              @default(false)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
   permissions RolePermission[]
   assignments UserRoleAssignment[]
   invitations TeamInvitation[]
@@ -574,8 +577,8 @@ model ClassGroup {
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
 
-  teacher        User          @relation("ClassTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
-  academicYear   AcademicYear? @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
+  teacher        User                     @relation("ClassTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  academicYear   AcademicYear?            @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
   enrollments    Enrollment[]
   versionClasses AssessmentVersionClass[]
   importBatches  ImportBatch[]
@@ -594,14 +597,14 @@ model ClassGroup {
 // ---------------------------------------------------------------------------
 
 model StudentProfile {
-  id        String @id @default(uuid())
-  userId    String @unique
-  firstName String
-  lastName  String
+  id                      String   @id @default(uuid())
+  userId                  String   @unique
+  firstName               String
+  lastName                String
   /// DEC-4 — backend-generated "STU-" + 8 base32 chars. Never client-supplied.
-  studentNumber String
+  studentNumber           String
   /// DEC-2 — trim, collapse internal whitespace, uppercase. Sole uniqueness authority.
-  studentNumberNormalized String  @unique
+  studentNumberNormalized String   @unique
   notes                   String?
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
@@ -683,15 +686,15 @@ model ImportBatch {
 }
 
 model ImportRow {
-  id        String @id @default(uuid())
-  batchId   String
+  id               String               @id @default(uuid())
+  batchId          String
   /// 1-based, as shown to the teacher.
-  rowNumber Int
+  rowNumber        Int
   /// The extracted cells exactly as parsed.
-  raw       Json
-  firstName String?
-  lastName  String?
-  email     String?
+  raw              Json
+  firstName        String?
+  lastName         String?
+  email            String?
   /// Lookup key for an existing profile only; NEVER written into
   /// StudentProfile.studentNumber (DEC-4).
   studentNumber    String?
@@ -701,10 +704,10 @@ model ImportRow {
   existingStudentProfileId String?
   resolution               ImportRowResolution @default(PENDING)
   outcome                  ImportRowOutcome?
-  createdAt                DateTime           @default(now())
-  updatedAt                DateTime           @updatedAt
+  createdAt                DateTime            @default(now())
+  updatedAt                DateTime            @updatedAt
 
-  batch                 ImportBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  batch                  ImportBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
   existingStudentProfile StudentProfile? @relation(fields: [existingStudentProfileId], references: [id], onDelete: SetNull)
 
   @@unique([batchId, rowNumber])
@@ -745,30 +748,41 @@ model Assessment {
 // ---------------------------------------------------------------------------
 
 model AssessmentVersion {
-  id            String @id @default(uuid())
-  assessmentId  String
-  versionNumber Int
+  id                     String            @id @default(uuid())
+  assessmentId           String
+  versionNumber          Int
   /// At most one editable draft per assessment: equals assessmentId while
   /// draft, NULL once published. A nullable unique column is the portable way
   /// to express a partial unique constraint Prisma cannot declare.
-  draftKey      String? @unique
-  title         String
-  description   String?
-  instructions  String?
-  durationMinutes Int?
-  openAt          DateTime?
-  closeAt         DateTime?
+  draftKey               String?           @unique
+  title                  String
+  description            String?
+  instructions           String?
+  durationMinutes        Int?
+  openAt                 DateTime?
+  closeAt                DateTime?
   /// MVP enforces 1; the column allows future retakes.
-  maxAttempts     Int               @default(1)
-  resultsVisibility ResultsVisibility @default(MANUAL)
-  appealWindowDays  Int               @default(7)
+  maxAttempts            Int               @default(1)
+  resultsVisibility      ResultsVisibility @default(MANUAL)
+  appealWindowDays       Int               @default(7)
   /// Sum of question points, computed at publish.
-  totalPoints       Decimal           @db.Decimal(7, 2)
+  totalPoints            Decimal           @db.Decimal(7, 2)
   /// Set once, never changed.
-  publishedAt       DateTime?
-  publishedByUserId String?
-  createdByUserId   String
-  createdAt         DateTime          @default(now())
+  publishedAt            DateTime?
+  publishedByUserId      String?
+  createdByUserId        String
+  createdAt              DateTime          @default(now())
+  /// Template-based Packet Tracer part (D16, 2026-12-08). `NULL` means this
+  /// version has no practical PT component. Changing it changes the build
+  /// specification hash and therefore invalidates any earlier passing test.
+  packetTracerTemplateId String?
+  /// The teacher's Packet Tracer intent for this version, validated by Zod and
+  /// hashed into the build specification: required topology (devices to add or
+  /// remove, links), instruction text and timer. Kept as JSON because the shape
+  /// is discriminated by template capability and would otherwise need a wide
+  /// nullable relational graph. Assessment ITEMS are never here — they live
+  /// inside the template, permanently.
+  packetTracerSpec       Json?
 
   assessment      Assessment               @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
   createdBy       User                     @relation("VersionCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
@@ -778,6 +792,11 @@ model AssessmentVersion {
   attempts        Attempt[]
   results         AttemptResult[]
   gradeHistory    GradeHistory[]
+
+  packetTracerTemplate  PacketTracerTemplate?  @relation(fields: [packetTracerTemplateId], references: [id], onDelete: Restrict)
+  packetTracerTestRuns  PacketTracerTestRun[]
+  packetTracerArtifacts PacketTracerArtifact[]
+  packetTracerViewers   PacketTracerViewer[]
 
   @@unique([assessmentId, versionNumber])
   @@index([assessmentId, publishedAt])
@@ -806,18 +825,18 @@ model AssessmentVersionClass {
 // ---------------------------------------------------------------------------
 
 model Question {
-  id        String       @id @default(uuid())
-  versionId String
+  id            String       @id @default(uuid())
+  versionId     String
   /// 1-based display/answer order.
-  position  Int
-  type      QuestionType
-  prompt    String
-  points    Decimal      @db.Decimal(6, 2)
+  position      Int
+  type          QuestionType
+  prompt        String
+  points        Decimal      @db.Decimal(6, 2)
   /// D-7: grading config is embedded JSON, discriminated by `type`, validated
   /// at publish. A relational table would need a wide nullable row or EAV.
   gradingConfig Json
   explanation   String?
-  createdAt     DateTime @default(now())
+  createdAt     DateTime     @default(now())
 
   version  AssessmentVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
   options  QuestionOption[]
@@ -850,15 +869,15 @@ model QuestionOption {
 }
 
 model AcceptedAnswer {
-  id         String  @id @default(uuid())
-  questionId String
+  id              String  @id @default(uuid())
+  questionId      String
   /// As authored.
-  value      String
+  value           String
   /// Computed at publish with the question's normalization policy.
   normalizedValue String
-  position   Int
+  position        Int
   /// Display/reference only; all rows are equally accepted.
-  isPrimary  Boolean @default(false)
+  isPrimary       Boolean @default(false)
 
   question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
 
@@ -954,26 +973,26 @@ model AnswerGrade {
   attemptId  String
   questionId String
 
-  awardedPoints Decimal     @db.Decimal(6, 2)
+  awardedPoints        Decimal     @db.Decimal(6, 2)
   /// BR-8.16: the award this answer had **before** its first appeal-driven
   /// change. Written once and never overwritten, so the pre-appeal state
   /// survives every later decision. NULL until an appeal changes this answer.
-  previousPoints Decimal? @db.Decimal(6, 2)
+  previousPoints       Decimal?    @db.Decimal(6, 2)
   /// Snapshot of question.points at grading time.
-  maxPoints     Decimal     @db.Decimal(6, 2)
+  maxPoints            Decimal     @db.Decimal(6, 2)
   gradingStrategy      String
   gradingEngineVersion String
   /// Rule-level detail for appeals and teacher review.
-  breakdown        Json
-  source           GradeSource @default(AUTO)
-  gradedAt         DateTime    @default(now())
-  lastModifiedAt   DateTime?
+  breakdown            Json
+  source               GradeSource @default(AUTO)
+  gradedAt             DateTime    @default(now())
+  lastModifiedAt       DateTime?
   lastModifiedByUserId String?
 
-  answer       Answer   @relation(fields: [answerId], references: [id], onDelete: Restrict)
-  attempt      Attempt  @relation(fields: [attemptId], references: [id], onDelete: Restrict)
-  question     Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
-  lastModifiedBy User?  @relation("AnswerGradeModifier", fields: [lastModifiedByUserId], references: [id], onDelete: SetNull)
+  answer         Answer   @relation(fields: [answerId], references: [id], onDelete: Restrict)
+  attempt        Attempt  @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  question       Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  lastModifiedBy User?    @relation("AnswerGradeModifier", fields: [lastModifiedByUserId], references: [id], onDelete: SetNull)
 
   @@index([attemptId])
   @@index([questionId])
@@ -981,26 +1000,26 @@ model AnswerGrade {
 }
 
 model AttemptResult {
-  id        String @id @default(uuid())
-  attemptId String @unique
+  id                  String @id @default(uuid())
+  attemptId           String @unique
   /// Denormalized for fast reads.
   studentProfileId    String
   assessmentVersionId String
 
-  score      Decimal @db.Decimal(7, 2)
+  score                Decimal   @db.Decimal(7, 2)
   /// BR-8.16: the attempt total **before** its first appeal-driven change.
   /// Written once and never overwritten; the per-decision before/after values
   /// live on the GradeHistory rows. NULL until an appeal changes the score.
-  previousScore Decimal? @db.Decimal(7, 2)
+  previousScore        Decimal?  @db.Decimal(7, 2)
   /// Snapshot of version.totalPoints.
-  maxScore   Decimal @db.Decimal(7, 2)
-  percentage Decimal @db.Decimal(5, 2)
+  maxScore             Decimal   @db.Decimal(7, 2)
+  percentage           Decimal   @db.Decimal(5, 2)
   /// Incremented on every score change; monotonic per attempt and the causal
   /// ordering key for GradeHistory (createdAt can invert within a millisecond).
-  revision             Int      @default(1)
+  revision             Int       @default(1)
   gradingEngineVersion String
-  computedAt           DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  computedAt           DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
   /// NULL means hidden from the student.
   publishedAt          DateTime?
 
@@ -1021,7 +1040,7 @@ model AttemptResult {
 /// rows are the decision's before/after attempt totals, repeated unchanged.
 /// Read ORDER BY resultRevisionAfter ASC, createdAt ASC.
 model GradeHistory {
-  id        String  @id @default(uuid())
+  id        String @id @default(uuid())
   attemptId String
 
   answerId   String?
@@ -1069,39 +1088,39 @@ model GradeHistory {
 // ---------------------------------------------------------------------------
 
 model Appeal {
-  id               String  @id @default(uuid())
+  id               String @id @default(uuid())
   attemptId        String
   studentProfileId String
 
-  scope AppealScope
+  scope      AppealScope
   /// Required iff scope = QUESTION.
-  answerId String?
+  answerId   String?
   /// Denormalized for display.
   questionId String?
 
-  status         AppealStatus @default(SUBMITTED)
-  studentMessage String
-  decidedAt      DateTime?
-  decidedByUserId String?
+  status                   AppealStatus @default(SUBMITTED)
+  studentMessage           String
+  decidedAt                DateTime?
+  decidedByUserId          String?
   /// Teacher's explanation (required on decide).
-  decisionMessage String?
+  decisionMessage          String?
   /// The GradeHistory row that resolved this appeal. BR-8.13: the **first** row
   /// of the decision — a decision may produce one row per adjusted answer, all
   /// linked through `GradeHistory.appealId`.
-  resolutionGradeHistoryId String? @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  resolutionGradeHistoryId String?      @unique
+  createdAt                DateTime     @default(now())
+  updatedAt                DateTime     @updatedAt
 
-  attempt        Attempt        @relation(fields: [attemptId], references: [id], onDelete: Restrict)
-  studentProfile StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Restrict)
-  answer         Answer?        @relation(fields: [answerId], references: [id], onDelete: Restrict)
-  question       Question?      @relation(fields: [questionId], references: [id], onDelete: Restrict)
-  decidedBy      User?          @relation("AppealDecider", fields: [decidedByUserId], references: [id], onDelete: SetNull)
+  attempt                Attempt         @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  studentProfile         StudentProfile  @relation(fields: [studentProfileId], references: [id], onDelete: Restrict)
+  answer                 Answer?         @relation(fields: [answerId], references: [id], onDelete: Restrict)
+  question               Question?       @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  decidedBy              User?           @relation("AppealDecider", fields: [decidedByUserId], references: [id], onDelete: SetNull)
   /// 1:1 — the grade-history row that resolved this appeal.
-  resolutionGradeHistory GradeHistory? @relation("AppealResolution", fields: [resolutionGradeHistoryId], references: [id], onDelete: SetNull)
+  resolutionGradeHistory GradeHistory?   @relation("AppealResolution", fields: [resolutionGradeHistoryId], references: [id], onDelete: SetNull)
   /// 1:N — the inverse side of GradeHistory.appeal.
-  gradeHistories        GradeHistory[] @relation("AppealGradeHistory")
-  messages              AppealMessage[]
+  gradeHistories         GradeHistory[]  @relation("AppealGradeHistory")
+  messages               AppealMessage[]
 
   /// Prevents duplicate appeals for the same question. CAVEAT: PostgreSQL treats
   /// NULL as distinct, so OVERALL appeals (answerId = NULL) are NOT covered.
@@ -1116,7 +1135,7 @@ model Appeal {
 }
 
 model AppealMessage {
-  id           String @id @default(uuid())
+  id           String                  @id @default(uuid())
   appealId     String
   authorUserId String
   authorSide   AppealAuthorSide
@@ -1129,4 +1148,283 @@ model AppealMessage {
 
   @@index([appealId, createdAt])
   @@map("appeal_messages")
+}
+
+// ---------------------------------------------------------------------------
+// 12. Packet Tracer practical exams — template-based generation
+// ---------------------------------------------------------------------------
+//
+// Architecture and evidence: `packet_tracer_exam_integration_architecture.md`
+// sections 24 (investigation) and 25 (D16–D18, GATE CLOSED).
+//
+// Shape of the decision: Packet Tracer assessment items are authored ONCE, by
+// the project, in the Activity Wizard, and live inside an approved template
+// `.pka`. Creating them dynamically is REFUTED — four independent commit
+// variants were discarded on save (section 24.32) and no item-creation method
+// exists in the script API (section 24.34). Everything else IS automatable and
+// verified: topology, devices, links, removal, instructions, timer, save,
+// reopen, and validation.
+//
+// So TOPOS builds the topology, saves a new `.pka`, and then VALIDATES it by
+// reading `getPercentageComplete()` back from the produced file. That signal
+// was proven sensitive: removing a required device on `mqttdemo.pka` moved it
+// from 12.5 to 0 (section 25.5).
+//
+// Invalidation is by hash, not by convention: every run records the SHA-256 of
+// the exact build specification it validated, and publication requires the
+// latest PASSED run to match the current specification. A template or
+// definition edit therefore invalidates every earlier passing test.
+
+enum PacketTracerTestStatus {
+  QUEUED
+  RUNNING
+  PASSED
+  FAILED
+  ERROR
+  SUPERSEDED
+}
+
+/// Lifecycle of one independent exam-viewer window.
+///
+/// The viewer is a separate Packet Tracer process that shows a passing run's artifact,
+/// deliberately outside the adapter's supervisor job so it can outlive the run
+/// (`services/exam-viewer.js`). Because it outlives the run, it also outlives **this
+/// process**: a backend restart — nodemon is one — destroys an in-memory `setTimeout`
+/// while the window stays on screen. A row here is the durable form of "a Packet Tracer
+/// window is showing this run's artifact and must be closed at `expiresAt`", so the next
+/// process can finish the job.
+enum PacketTracerViewerStatus {
+  /// Counting down. `expiresAt` is in the future and closure is unclaimed.
+  ACTIVE
+  /// Closed, or observed already gone. Terminal, and kept as evidence.
+  CLOSED
+  /// Closure refused: a process holds the pid but is not the one this row describes.
+  /// Never terminated. A person has to look, not a retry.
+  RECONCILE
+}
+
+/// An approved Packet Tracer activity used as the baseline of a practical exam.
+///
+/// The `sha256` is identity, not a label: two templates sharing a `key` but
+/// holding different bytes are different templates, and a mismatch must be
+/// treated as a new template rather than a re-upload.
+model PacketTracerTemplate {
+  id          String  @id @default(uuid())
+  /// Stable machine key the exam definition refers to, e.g. `mqtt-basic`.
+  key         String  @unique
+  name        String
+  description String?
+
+  /// SHA-256 over the template `.pka` bytes.
+  sha256     String
+  sizeBytes  Int
+  /// Path inside the artifact store. Never a web-served location.
+  storageKey String
+
+  /// Packet Tracer build the template was authored and validated on,
+  /// e.g. `9.0.1.0858`. A different build must re-validate, not reuse.
+  packetTracerVersion String
+  /// Assessment items the template carries, read from Packet Tracer.
+  assessmentItemCount Int
+  /// `getPercentageComplete()` on a clean open. The reference a generated
+  /// artifact's own percentage is compared against.
+  baselinePercentage  Decimal @db.Decimal(5, 2)
+  /// `getCountDownTime()` on a clean open, in milliseconds.
+  baselineCountDownMs Int
+
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  createdByUserId String?
+
+  createdBy User?                 @relation("PacketTracerTemplateCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  versions  AssessmentVersion[]
+  testRuns  PacketTracerTestRun[]
+
+  @@index([active])
+  @@map("packet_tracer_templates")
+}
+
+/// One press of Test. Binds a definition hash to the artifact it validated.
+model PacketTracerTestRun {
+  id         String @id @default(uuid())
+  versionId  String
+  templateId String
+
+  /// SHA-256 of the canonical build specification this run validated. The
+  /// publication gate compares this against the version's current hash.
+  definitionHash String
+
+  status   PacketTracerTestStatus @default(QUEUED)
+  /// BullMQ job id, when the run was queued rather than run inline.
+  jobId    String?
+  attempts Int                    @default(0)
+
+  queuedAt   DateTime  @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
+
+  /// When a local adapter child was actually spawned for this run.
+  ///
+  /// Null means the run was claimed and no child is *known* to have started. It is
+  /// written as soon as `spawn()` returns — the few milliseconds before the process
+  /// exists — so a crash inside that window leaves a null here beside a live child.
+  /// That is why a null is only ever used to act *quickly* when the process asking is
+  /// the same one that claimed the run and can consult its own registry of live
+  /// children. From any other process a null proves nothing and the long threshold
+  /// still applies.
+  dispatchStartedAt DateTime?
+
+  /// Identity of the process that claimed the run (`hostname:pid`).
+  ///
+  /// Distinguishes "this process claimed it and spawned nothing" from "another
+  /// process claimed it and may still be building". Only the first is safe to
+  /// recover on a short threshold, because only the first can be cross-checked
+  /// against this process's own `liveAdapters` registry.
+  leaseOwner String?
+
+  /// Identity of the adapter instance dispatched for the current claim.
+  ///
+  /// Minted by whichever process performed the claim and handed to the adapter,
+  /// which sends it back with its report. A report whose token does not match is
+  /// refused rather than recorded. That is what stops a late report from an
+  /// adapter dispatched for an *earlier* claim — one whose run was re-claimed, or
+  /// whose verdict was already decided — from being filed as this run's result.
+  ///
+  /// Null on rows claimed before this column existed, and the check is skipped for
+  /// those rather than rejecting every report from an older deployment.
+  adapterId String?
+
+  /// Counts claims on this run. Diagnostic: a verdict under generation N tells an
+  /// operator that N-1 earlier attempts existed, which is otherwise invisible.
+  generation Int @default(0)
+
+  /// Structured validation report — never a bare boolean. Shape documented in
+  /// `modules/packet-tracer/domain/validation-report.js`.
+  report Json?
+
+  /// The per-check outcome list, so a teacher sees *which* assumption broke
+  /// rather than only the first failure's sentence. Kept apart from `report`,
+  /// which is the adapter's own account: the two disagreeing is itself
+  /// information, and merging them would lose which side said what.
+  checks   Json?
+  /// Non-blocking observations (`WARNING_IDS`), same reason.
+  warnings Json?
+
+  /// Short, teacher-safe failure description. No paths, no stack traces.
+  errorCode    String?
+  errorMessage String?
+
+  version  AssessmentVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  template PacketTracerTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  artifact PacketTracerArtifact?
+  /// The window that showed this run's artifact. One per run: a run's artifact is shown
+  /// once, and the record exists so a restarted backend can still close it.
+  viewer   PacketTracerViewer?
+
+  @@index([versionId, queuedAt])
+  @@index([status])
+  /// The sweep's never-dispatched predicate reads status, dispatchStartedAt and
+  /// startedAt together; the ordered pair lets it skip the dispatched rows it must
+  /// leave to the long threshold.
+  @@index([status, dispatchStartedAt])
+  @@map("packet_tracer_test_runs")
+}
+
+/// A generated `.pka`, immutable once written and bound to one passed run.
+model PacketTracerArtifact {
+  id        String @id @default(uuid())
+  testRunId String @unique
+  versionId String
+
+  sha256     String
+  sizeBytes  Int
+  storageKey String
+
+  packetTracerVersion String
+  /// Version of the automation adapter that produced the file.
+  generatorVersion    String
+
+  createdAt DateTime @default(now())
+
+  testRun PacketTracerTestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+  version AssessmentVersion   @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@index([versionId])
+  @@map("packet_tracer_artifacts")
+}
+
+/// One exam-viewer window, in a form that survives the process that opened it.
+///
+/// ## Why this is not part of `PacketTracerTestRun`
+///
+/// The run records what the *build* produced and is terminal by the time a viewer opens;
+/// the viewer records what is still **on screen**, which outlives both the run and the
+/// backend. Keeping them apart means a run's history is never rewritten by window
+/// bookkeeping, and the record can be dropped without touching the ledger.
+///
+/// ## What is deliberately absent
+///
+/// No paths, no storage keys, no tokens. `artifactSha256` is identity, not content: it is
+/// already public within this subsystem (`PacketTracerArtifact.sha256`) and it lets a
+/// recovered row prove it still describes the same artifact without a join. The file's
+/// location stays where it belongs — derived from the artifact row at the moment it is
+/// needed.
+model PacketTracerViewer {
+  id String @id @default(uuid())
+
+  /// One window per run: a re-open for the same run updates rather than duplicates.
+  testRunId String @unique
+  versionId String
+
+  /// The Packet Tracer process this row describes.
+  viewerPid Int
+
+  /// Identity beyond the pid, because a pid is reused by the operating system.
+  ///
+  /// `PacketTracer` is the image the close is gated on — the same rule
+  /// `closeExamViewer` already enforces before it signals anything.
+  processImageName String
+  /// When that process started. A pid **plus its start instant** cannot be handed to a
+  /// later process, which is what makes recovery safe instead of lucky. Nullable for a
+  /// row written where the start time could not be read; such a row recovers as
+  /// `RECONCILE` rather than being killed on a pid alone.
+  processStartedAt DateTime?
+
+  /// Identity of what is on screen, so a recovered row can be shown to describe this
+  /// artifact and not a later run's.
+  artifactSha256 String
+
+  /// When the activity window became visible — `CAppWindow`, which is the moment the
+  /// countdown starts. Never the process spawn: Packet Tracer needs 15–20 s to show a
+  /// window, and arming at spawn is what once made a one-minute preview look like 44 s.
+  visibleAt  DateTime
+  /// `visibleAt + durationMs`, absolute, so recovery needs no arithmetic and no clock
+  /// reconstruction — only a comparison against now.
+  expiresAt  DateTime
+  /// The duration this was derived from: `spec.timer.countDownMs`. Never the assessment's
+  /// `durationMinutes`, which is the student exam duration and a different number.
+  durationMs Int
+
+  status PacketTracerViewerStatus @default(ACTIVE)
+
+  /// Which backend instance currently owns closure of this row.
+  ///
+  /// Two processes must not both arm a countdown for one window. Claimed with a
+  /// compare-and-swap on this field, the same shape as a run's `leaseOwner`, so exactly
+  /// one instance proceeds and the other skips.
+  ownerInstance String?
+
+  closedAt     DateTime?
+  /// How it ended: `expired` | `replaced` | `shutdown` | `gone` | `not-packet-tracer`.
+  closedReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  testRun PacketTracerTestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+  version AssessmentVersion   @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@index([status, expiresAt])
+  @@index([versionId])
+  @@map("packet_tracer_viewers")
 }

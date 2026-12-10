@@ -9,11 +9,41 @@ import {
   AuditAction,
   AuditService,
 } from '../../../core/utils/audit.service.js';
+import { PacketTracerService } from '../../packet-tracer/services/packet-tracer.service.js';
 import {
   ANSWER_KIND,
   normalizeAcceptedAnswer,
 } from '../domain/normalization.js';
 import { CHOICE_TYPES, COMMAND_TYPES } from '../schemas/question.schemas.js';
+
+/**
+ * Turns a Packet Tracer publication block into a sentence a teacher can act on.
+ *
+ * The reason codes come from `authorisePublication`, and each one needs a
+ * different next step — press Test, wait, re-test after an edit — so they must
+ * not collapse into a single "not validated". Returns a generic sentence for an
+ * unknown code rather than leaking the code itself, which would tell a teacher
+ * nothing.
+ *
+ * @param {string|null} reason
+ * @returns {string}
+ */
+function packetTracerPublishMessage(reason) {
+  switch (reason) {
+    case 'NO_TEST_RUN':
+      return 'Run the Packet Tracer test before publishing this exam.';
+    case 'TEST_NOT_PASSED':
+      return 'The last Packet Tracer test did not pass. Fix the network and run the test again.';
+    case 'ARTIFACT_MISSING':
+      return 'The validated Packet Tracer file is no longer available. Run the test again.';
+    case 'TEST_STALE':
+      return 'The exam changed after the last successful Packet Tracer test. Run the test again.';
+    case 'PACKET_TRACER_TEMPLATE_MISSING':
+      return 'This exam describes a practical network but has no Packet Tracer template. Select a template, then test and publish.';
+    default:
+      return 'This exam has a Packet Tracer part that is not validated yet.';
+  }
+}
 
 /**
  * The normalization policy a question type is graded under.
@@ -96,6 +126,11 @@ const ASSESSMENT_SELECT = {
       maxAttempts: true,
       totalPoints: true,
       publishedAt: true,
+      // Read only to decide whether the Packet Tracer gate applies at all. An
+      // exam without a practical part must not pay for a second query — every
+      // existing assessment is in that position — and the publish path below
+      // skips the gate entirely when this is null.
+      packetTracerTemplateId: true,
       assignedClasses: {
         select: {
           classGroup: { select: { id: true, name: true, code: true } },
@@ -618,6 +653,28 @@ export class AssessmentService {
     });
 
     const violations = collectPublishViolations(version, questions, new Date());
+
+    // The Packet Tracer gate (D16–D18). A version that declares a practical part
+    // may only be published on the strength of a *current* passing test: the
+    // latest run must have PASSED, must carry an artifact, and must have
+    // validated the exact specification still on the version. A teacher who
+    // tested and then edited the topology lands here, which is the whole point of
+    // binding a run to a definition hash.
+    //
+    // Skipped entirely when the version has no template: a written exam has no
+    // practical part, and making it pay for a second query plus a filesystem
+    // check would add a failure mode where there is nothing to validate.
+    if (version.packetTracerTemplateId) {
+      // Resolved before the transaction, not inside it: it reads the artifact
+      // store, and a filesystem round-trip must not hold a row lock.
+      const practical = await PacketTracerService.assertPublishable(version.id);
+      if (!practical.authorised) {
+        violations.push({
+          code: 'PACKET_TRACER_NOT_VALIDATED',
+          message: packetTracerPublishMessage(practical.reason),
+        });
+      }
+    }
 
     if (violations.length > 0) {
       // `400`, not `409`: the request is not conflicting with current state, it

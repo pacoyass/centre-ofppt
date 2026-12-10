@@ -1,4 +1,16 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { configDefaults, defineConfig } from 'vitest/config';
+
+/**
+ * A throwaway directory for the logger's file transports, one per run.
+ *
+ * Never `logs/`: that directory holds real incident evidence, and the suites that
+ * import the application stack would otherwise append fixture data to it.
+ */
+const TEST_LOG_DIR = mkdtempSync(join(tmpdir(), 'topos-test-logs-'));
 
 export default defineConfig({
   test: {
@@ -48,6 +60,19 @@ export default defineConfig({
     // so this value survives `core/config/index.js:9`'s `dotenv.config()`.
     env: {
       SENTRY_DSN: '',
+      // 91 of 130 test files import the application stack without mocking the
+      // logger, so one full run appended ~680 KB of fixture data to the real
+      // `logs/` — including a synthetic `postgresql://user:pass@host` emitted by a
+      // redaction test. Point the file transports at a per-run temporary directory
+      // instead. `LOG_DIR` is unset in production, where the path is exactly what it
+      // was, and the transports stay real so a transport failure still surfaces here.
+      LOG_DIR: TEST_LOG_DIR,
+      // Pinned empty so a developer's `.env` cannot decide whether the suites run the
+      // adapter directly or under the job-object supervisor. The dispatch tests that
+      // care pass `env` explicitly; this only stops the ambient value from changing
+      // what the default path does. `dotenv` does not overwrite an existing key, so
+      // this wins over `.env`.
+      PACKET_TRACER_SUPERVISE_ADAPTER: '',
     },
     // Phase 5.4: the DB-backed suites spawn `seed-roles.js` / `assign-role.js`
     // as child processes and each such test takes ~11.5s. Without an explicit
