@@ -3,36 +3,55 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 
 /**
- * Extra origins the dev server will answer.
+ * Extra hosts the dev server will answer, and will accept Server Actions from.
  *
- * Next 16 blocks cross-origin requests to dev assets and endpoints, and the dev
- * server only allows `localhost`, its subdomains and the hostname it was started
- * with. A tunnel used to show the app to someone else is neither, so it has to be
- * listed here or its requests for `/_next/*` are refused.
+ * Two separate guards reject a host that is neither `localhost`, its subdomains nor
+ * the hostname the server was started with, and both have to be satisfied or the app
+ * is broken in ways that look unrelated to each other:
  *
- * Read from the environment rather than written down because a tunnel hostname is
- * per-session and disposable: committing one would put a dead host in the
- * repository and invite the next person to edit it instead of setting a variable.
- * It comes from `.env.local`, which is not tracked.
+ * 1. `allowedDevOrigins` - requests for the dev server's own assets. Without it every
+ *    `/_next/*` request from another host is refused with `403 Unauthorized`, so the
+ *    page arrives without its JavaScript.
+ * 2. `experimental.serverActions.allowedOrigins` - invoked actions. Next compares the
+ *    `Origin` host against `x-forwarded-host` (or `host`), and a proxy - a tunnel
+ *    included - forwards its own, so a mismatch aborts the action with
+ *    `Invalid Server Actions request.` Submitting the login form is the first thing
+ *    that hits this, which is why it reads as an authentication failure.
  *
- * Entries are matched on the request's `Origin` **hostname** only - no scheme, no
- * port - so an entry is written bare, e.g. `my-tunnel-3000.uks1.devtunnels.ms`.
- * (`*` stands in for exactly one label, `**` for one or more, at the start only.)
+ * Both compares are on the origin's **host**, and on the value the *server* sees - which
+ * is not the browser's URL. A VS Code dev tunnel rewrites `origin` to the local target
+ * and puts its own host in `x-forwarded-host`, so the pair Next compares is
+ * `origin: localhost:3000` against `x-forwarded-host: <tunnel host>`. The entry that
+ * resolves it is therefore `localhost:3000`, not the tunnel's own hostname - and
+ * `new URL(origin).host` keeps the port, so the port is part of the entry:
  *
- * Unset is the normal case, and it changes nothing: `dev`, `build` and CI all keep
- * working with no origin configured.
+ *     EXTRA_TRUSTED_ORIGINS=localhost:3000,my-tunnel-3000.uks1.devtunnels.ms
+ *
+ * Both are listed because a proxy that preserves `origin` needs the other one. `*`
+ * matches exactly one label, `**` one or more, at the start only.
+ *
+ * One variable feeds both guards on purpose. They almost always hold the same host, and
+ * two variables invite exactly the failure above - setting one and not the other leaves
+ * an application that loads but cannot act.
+ *
+ * The value comes from the environment rather than being written down because a tunnel
+ * hostname is per-session and disposable: committed, it becomes a dead host that the
+ * next person edits instead of configuring. It lives in `.env.local`, which is not
+ * tracked. Unset is the normal case and changes nothing for `dev`, `build`, CI or a
+ * plain checkout.
  *
  * @see node_modules/next/dist/docs/app/api-reference/config/next-config-js/allowedDevOrigins.md
+ * @see node_modules/next/dist/docs/app/api-reference/config/next-config-js/serverActions.md
  */
-const devAllowedOrigins = (process.env.DEV_ALLOWED_ORIGINS || "")
+const extraTrustedOrigins = (process.env.EXTRA_TRUSTED_ORIGINS || "")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  ...(devAllowedOrigins.length > 0
-    ? { allowedDevOrigins: devAllowedOrigins }
+  ...(extraTrustedOrigins.length > 0
+    ? { allowedDevOrigins: extraTrustedOrigins }
     : {}),
   // Defaults to `.next`, so nothing changes for `dev`, `build`, CI or the existing
   // scripts. The override lets an end-to-end run serve a second instance on another
@@ -44,6 +63,11 @@ const nextConfig = {
   experimental: {
     serverActions: {
       bodySizeLimit: "10mb",
+      // Only present when EXTRA_TRUSTED_ORIGINS is set, so an unconfigured checkout
+      // keeps Next's default of trusting no additional host.
+      ...(extraTrustedOrigins.length > 0
+        ? { allowedOrigins: extraTrustedOrigins }
+        : {}),
     },
   },
   async headers() {
