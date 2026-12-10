@@ -87,3 +87,20 @@ backend/public/uploads/
 # tooling for this machine, not application source. AGENTS.md references it, so a
 # reader of the public repo will not find it here — the owner can add it later.
 .agent/
+
+# --- Packet Tracer's own Java CEP runtime output (2026-12-08) ---
+# Packet Tracer unpacks these into whatever directory it is launched from, so the
+# adapter investigation left them in the repository root: an extracted
+# `com/cisco/pt/**` class tree (2153 files, ~4.7 MB), its `META-INF/` manifest and
+# Maven descriptor, plus two configuration files that name themselves in their own
+# first line ("Configures Log4j for Cisco Packet Tracer Java CEP"). Nothing in this
+# repository references any of them. `VERSION.txt` is a bare 2024 build timestamp
+# with no project meaning. Each entry is anchored to this file's directory, so a
+# future `backend/com/` or a nested `VERSION.txt` is unaffected.
+# `pt_cep.properties` carries a per-installation `pt.cep.ptmp.uid` and must not be
+# committed.
+/META-INF/
+/com/
+/VERSION.txt
+/log4j.properties
+/pt_cep.properties

@@ -15,6 +15,14 @@ node_modules/
 # the append-only migration history; both are committed. The generated client lives
 # inside `node_modules/.prisma/client` and is therefore already ignored above.
 
+# Packet Tracer artifacts. The store is deliberately outside `public/` so a `.pka`
+# is never retrievable by URL — but without this rule it would still be
+# committable, which is the same exposure through a different door: every run
+# writes a ~174 KB binary, and a `.pka` inside the working tree is readable by any
+# tool that walks the repository. Anchored to the backend package root, so it
+# matches the default `PACKET_TRACER_STORAGE_DIR` and nothing else.
+/storage/
+
 # IDE
 .vscode/
 .idea/
