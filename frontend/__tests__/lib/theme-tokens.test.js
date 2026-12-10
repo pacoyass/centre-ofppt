@@ -7,14 +7,17 @@ import { SHELL_METRICS } from "@/lib/shell-metrics";
  * Semantic colour layer + geometry guard.
  *
  * This file used to freeze the CRIMSON NOIR dark block so UI Phase 1 could not
- * drift into it by accident. The owner deliberately unfroze it on 2026-11-15:
- * the semantic variables (`--background`, `--card`, `--border`, `--primary`,
- * `--ring`, `--radius`) now *are* the Ink & Bone palette, which is what lets
- * every component already written against `bg-card` / `text-foreground` /
- * `border-border` pick up the new language without being edited.
+ * drift into it by accident. It was then re-pointed at Ink & Bone, and on
+ * 2026-12-10 at the Apple palette in `DESIGN.md`, which is what lets every
+ * component already written against `bg-card` / `text-foreground` /
+ * `border-border` follow a palette change without being edited.
  *
- * The guard is still doing its job — it now pins the Ink & Bone values, so an
- * unattended edit to the palette fails here instead of shipping.
+ * The guard is still doing its job — it pins the current values, so an
+ * unattended edit to the palette fails here instead of shipping. It pins
+ * *values*, not thresholds: it says "the palette did not drift", while
+ * `components/contrast.test.js` says "the palette is readable". Both have to
+ * pass, and re-pointing this file at a new palette is only legitimate together
+ * with that one staying green.
  */
 function readCss() {
   return fs.readFileSync(
@@ -34,27 +37,29 @@ describe("semantic colour layer", () => {
     expect(readCss()).toContain("@custom-variant dark (&:is(.dark *));");
   });
 
-  it("pins the Ink & Bone dark tokens", () => {
+  it("pins the Apple dark tokens", () => {
     const root = block(readCss(), ":root");
 
-    expect(root).toContain("--background: 30 13% 6.3%"); // #12100e canvas
-    expect(root).toContain("--foreground: 60 5% 95.9%"); // #f5f5f4 ink
-    expect(root).toContain("--card: 30 13% 9%"); // #1a1714 surface
-    expect(root).toContain("--primary: 9 58% 43.7%"); // #b0432f oxblood
-    expect(root).toContain("--border: 33 11% 15.5%"); // #2c2823 line
-    expect(root).toContain("--ring: 11 53.5% 50.2%"); // #c4563c brand-strong
-    expect(root).toContain("--primary-rgb: 176 67 47");
+    expect(root).toContain("--background: 0 0% 0%"); // #000000 canvas
+    expect(root).toContain("--foreground: 240 11.1% 96.5%"); // #f5f5f7 ink
+    expect(root).toContain("--card: 240 3.3% 11.8%"); // #1d1d1f surface
+    // DESIGN.md's `accent`, not its `primary`: white on #2997ff measures 2.4:1,
+    // which the document's own accessibility section flags. #0066cc is 5.57:1.
+    expect(root).toContain("--primary: 210 100% 40%"); // #0066cc accent
+    expect(root).toContain("--border: 240 1.8% 22.4%"); // #38383a line
+    expect(root).toContain("--ring: 209 100% 58%"); // #2997ff primary
+    expect(root).toContain("--primary-rgb: 0 102 204");
     expect(root).toContain("--radius: 0.5rem");
   });
 
-  it("pins the Ink & Bone light tokens", () => {
+  it("pins the Apple light tokens", () => {
     const light = block(readCss(), ".light");
 
-    expect(light).toContain("--background: 38 35% 93.9%"); // #f5f1ea canvas
-    expect(light).toContain("--foreground: 24 10% 10%"); // #1c1917 ink
-    expect(light).toContain("--primary: 1 52.3% 38.6%"); // #96302f oxblood
-    expect(light).toContain("--border: 36 27% 85.5%"); // #e4dcd0 line
-    expect(light).toContain("--primary-rgb: 150 48 47");
+    expect(light).toContain("--background: 240 11.1% 96.5%"); // #f5f5f7 canvas
+    expect(light).toContain("--foreground: 240 3.3% 11.8%"); // #1d1d1f ink
+    expect(light).toContain("--primary: 210 100% 40%"); // #0066cc accent
+    expect(light).toContain("--border: 240 4.8% 79.4%"); // #c8c8cd line
+    expect(light).toContain("--primary-rgb: 0 102 204");
   });
 
   it("has left the CRIMSON NOIR red behind in both themes", () => {
@@ -64,6 +69,17 @@ describe("semantic colour layer", () => {
     expect(block(css, ".light")).not.toContain("0 85%");
     expect(css).not.toContain("--primary-rgb: 229 38 38");
     expect(css).not.toContain("--primary-rgb: 196 30 30");
+  });
+
+  it("has left the Ink & Bone oxblood behind in both themes", () => {
+    // The palette this replaced. Pinned as an absence so a partial revert cannot
+    // land: the earlier guard only knew about the CRIMSON NOIR red.
+    const css = readCss();
+
+    expect(css).not.toContain("--primary-rgb: 176 67 47");
+    expect(css).not.toContain("--primary-rgb: 150 48 47");
+    expect(css).not.toContain("--topos-brand: #b0432f");
+    expect(css).not.toContain("--topos-brand: #96302f");
   });
 
   it("keeps the `color-scheme` hint on both themes", () => {

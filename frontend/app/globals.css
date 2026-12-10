@@ -6,119 +6,148 @@
 @custom-variant dark (&:is(.dark *));
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   Display face — self-hosted so it can be preloaded
+   Display face — REMOVED with the Apple re-theme
 
-   `next/font` emitted no `<link rel="preload" as="font">` for Newsreader in this
-   build (verified: zero font preloads in the served HTML with
-   `experimental.inlineCss` both on and off), so the display face — the LCP
-   element on every page header — was discovered only after the stylesheet
-   parsed. A cold 4x-CPU / Slow-4G trace paid 3,085 ms for it (LCP 6,056 ms
-   cold vs 2,748 ms with the font cached).
+   A self-hosted Newsreader serif used to live here, with a matching
+   `<link rel="preload">` in `app/layout.js`. `DESIGN.md` sets display, heading
+   and body all in SF Pro, so nothing references the serif any more and both the
+   `@font-face` and the preload were deleted together: leaving the preload would
+   have kept paying a 57 KB font request on the LCP path that no rule consumes.
+   The reasoning that put it here was sound and is worth keeping in view — the
+   face was the LCP element, `next/font` emitted no preload for it, and a cold
+   4x-CPU / Slow-4G trace paid 3,085 ms for the discovery (LCP 6,056 ms cold vs
+   2,748 ms warm). If a display serif ever returns, it needs that preload back.
 
-   The file is the latin subset Next used to emit; `app/layout.js` preloads the
-   same URL, so the preload and the @font-face resolve to one cached request.
-   Keep the weight range in sync with the variable font (200–800).
+   `public/fonts/newsreader-latin.woff2` is left on disk rather than deleted,
+   because removing a binary asset is its own decision.
 ───────────────────────────────────────────────────────────────────────────── */
-@font-face {
-  font-family: "Newsreader";
-  font-style: normal;
-  font-weight: 200 800;
-  font-display: swap;
-  src: url("/fonts/newsreader-latin.woff2") format("woff2");
-}
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   INK & BONE — Dark (default)
+   APPLE — Dark (default)
 
-   The semantic layer now *is* the Ink & Bone palette: warm neutral surfaces
-   plus an Oxblood accent. These HSL triplets are the single source of truth
-   consumed as `hsl(var(--x))` by the @theme block below, so every component
-   already written against `bg-card` / `text-foreground` / `border-border`
-   picks up the new language without being edited.
+   The palette is the one recorded in `DESIGN.md` at the repository root, which is
+   an extraction of apple.com: neutral surfaces, deep charcoal ink, and a single
+   chromatic accent. The warm "Ink & Bone" canvas, the Oxblood brand and the
+   Newsreader display serif are gone — `DESIGN.md` defines display, heading and
+   body all in SF Pro, so a serif heading had no place in it.
 
-   Values mirror the `--topos-*` tokens declared further down; keep the two in
-   step. Contrast measured against this canvas (#12100e):
-     foreground 17.4:1 · muted-foreground 7.5:1 · destructive 3.5:1
-     primary as a fill with white text 5.7:1 (the previous crimson was 3.9:1)
+   These HSL triplets are the single source of truth consumed as `hsl(var(--x))`
+   by the @theme block below, so every component already written against
+   `bg-card` / `text-foreground` / `border-border` follows without being edited.
+
+   **One deliberate departure from the document.** `DESIGN.md` sets
+   `primary: #2997ff` and admits in its own accessibility section that white text
+   on it measures 2.4:1, below WCAG AA, recommending a darker blue instead. It
+   already ships that darker blue as `accent: #0066cc`. So the fill uses `#0066cc`
+   (measured 5.57:1 with white) and `#2997ff` is kept for the ring, where it is a
+   non-text indicator and measures 4.56:1 against the raised surface. Copied
+   verbatim, the document's own numbers would have made this app *less* accessible
+   than the theme it replaces.
+
+   Apple publishes no status colours ("No secondary reds, greens, or warnings
+   dilute the message"), but this is an application and it needs them, so those
+   four are derived in the same register and measured like the rest.
+
+   Contrast measured against this canvas (#000000), worst surface in brackets:
+     foreground 12.6:1 [raised] · muted-foreground 5.3:1 [raised]
+     ink-subtle 4.8:1 [raised] · primary as a fill with white text 5.6:1
+     destructive 4.9:1 [raised]
+   Ratios are pinned in `__tests__/components/contrast.test.js`, which asserts the
+   thresholds rather than the hex values, so it validates any future palette on
+   merit instead of freezing this one.
 ───────────────────────────────────────────────────────────────────────────── */
 :root {
   color-scheme: dark;
 
-  --background: 30 13% 6.3%; /* #12100e — canvas                     */
-  --foreground: 60 5% 95.9%; /* #f5f5f4 — ink                        */
+  --background: 0 0% 0%; /* #000000 — canvas                     */
+  --foreground: 240 11.1% 96.5%; /* #f5f5f7 — ink                        */
 
-  --card: 30 13% 9%; /* #1a1714 — surface                    */
-  --card-foreground: 60 5% 95.9%;
+  --card: 240 3.3% 11.8%; /* #1d1d1f — surface                    */
+  --card-foreground: 240 11.1% 96.5%;
 
-  --popover: 30 13% 11.8%; /* #221e1a — raised                     */
-  --popover-foreground: 60 5% 95.9%;
+  --popover: 240 2.2% 18%; /* #2d2d2f — raised                     */
+  --popover-foreground: 240 11.1% 96.5%;
 
-  --primary: 9 58% 43.7%; /* #b0432f — oxblood                    */
+  --primary: 210 100% 40%; /* #0066cc — the accessible accent      */
   --primary-foreground: 0 0% 100%;
 
-  --secondary: 30 13% 11.8%; /* #221e1a — raised chip                */
-  --secondary-foreground: 60 5% 95.9%;
+  --secondary: 240 2.2% 18%; /* #2d2d2f — raised chip                */
+  --secondary-foreground: 240 11.1% 96.5%;
 
-  --muted: 20 14% 4.1%; /* #0c0a09 — sunken well                */
-  --muted-foreground: 24 5% 63.9%; /* #a8a29e — ink-muted                  */
+  --muted: 0 0% 3.9%; /* #0a0a0a — sunken well                */
+  --muted-foreground: 240 2.7% 64.1%; /* #a1a1a6 — ink-muted                  */
 
-  --accent: 30 13% 11.8%; /* #221e1a — hover, warm not red        */
-  --accent-foreground: 60 5% 95.9%;
+  --accent: 240 2.2% 18%; /* #2d2d2f — hover, neutral not blue    */
+  --accent-foreground: 240 11.1% 96.5%;
 
-  --destructive: 5 51% 46.7%; /* #b4453a — danger                     */
+  --destructive: 3 100% 69%; /* #ff6961 — danger                     */
   --destructive-foreground: 0 0% 100%;
 
-  --border: 33 11% 15.5%; /* #2c2823 — line                       */
-  --input: 33 11% 15.5%;
-  --ring: 11 53.5% 50.2%; /* #c4563c — brand-strong, focus        */
+  --border: 240 1.8% 22.4%; /* #38383a — line                       */
+  --input: 240 1.8% 22.4%;
+  --ring: 209 100% 58%; /* #2997ff — the document's primary     */
 
-  --radius: 0.5rem; /* 8px — Ink & Bone base step           */
+  --radius: 0.5rem;
 
-  --primary-rgb: 176 67 47; /* Matches hsl(9 58% 43.7%) in RGB      */
+  --primary-rgb: 0 102 204; /* Matches hsl(210 100% 40%) in RGB     */
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   INK & BONE — Light
+   APPLE — Light
 
-   Same language, inverted: a warm paper canvas instead of a warm black one.
-   Chips and wells move *darker* than the surface here, because a chip must
-   contrast with whatever sits beneath it.
-   Contrast measured against this canvas (#f5f1ea):
-     foreground 15.5:1 · muted-foreground 6.8:1 · primary 6.8:1
-     primary as a fill with white text 7.6:1 · destructive 7.5:1
+   This is the authentic reading of `DESIGN.md`: the document describes a light
+   interface, and apple.com has no dark mode of its own, so the light values are
+   the measured ones and the dark block above is the derived counterpart.
+
+   Apple's own greys do not clear AA on this canvas. `DESIGN.md` lists
+   `text-muted: #000000`, which is *darker* than its primary text
+   (`#1d1d1f`) — the document admits the distinction is "subtle", and for an
+   application a secondary tone cannot outrank the primary one. So the three text
+   steps use Apple's cooler greys darkened to the measured minimum: #5f5f65
+   (5.19:1 worst) and #66666c (4.67:1 worst), against #6e6e73 and #86868b which
+   measure 4.15:1 and 3.35:1 on the #e8e8ed sunken surface.
+
+   Surfaces follow the document's `background`/`surface` pair: #f5f5f7 for the
+   canvas — which its own rationale calls "a bright, nearly-white background" —
+   and #ffffff for raised cards.
+
+   Contrast measured against this canvas (#f5f5f7), worst surface in brackets:
+     foreground 13.8:1 [sunken] · muted-foreground 5.2:1 [sunken]
+     ink-subtle 4.7:1 [sunken] · primary as a fill with white text 5.6:1
+     destructive 4.7:1 [sunken]
 ───────────────────────────────────────────────────────────────────────────── */
 .light {
   color-scheme: light;
 
-  --background: 38 35% 93.9%; /* #f5f1ea — canvas                     */
-  --foreground: 24 10% 10%; /* #1c1917 — ink                        */
+  --background: 240 11.1% 96.5%; /* #f5f5f7 — canvas                     */
+  --foreground: 240 3.3% 11.8%; /* #1d1d1f — ink                        */
 
-  --card: 40 50% 97.6%; /* #fcfaf6 — surface                    */
-  --card-foreground: 24 10% 10%;
+  --card: 0 0% 100%; /* #ffffff — surface                    */
+  --card-foreground: 240 3.3% 11.8%;
 
   --popover: 0 0% 100%; /* #ffffff — raised                     */
-  --popover-foreground: 24 10% 10%;
+  --popover-foreground: 240 3.3% 11.8%;
 
-  --primary: 1 52.3% 38.6%; /* #96302f — oxblood                    */
+  --primary: 210 100% 40%; /* #0066cc — the accessible accent      */
   --primary-foreground: 0 0% 100%;
 
-  --secondary: 37 31% 89.8%; /* #ede7dd — sunken chip                */
-  --secondary-foreground: 24 10% 10%;
+  --secondary: 0 0% 100%; /* #ffffff — raised chip                */
+  --secondary-foreground: 240 3.3% 11.8%;
 
-  --muted: 37 31% 89.8%; /* #ede7dd — sunken well                */
-  --muted-foreground: 33 5% 32.4%; /* #57534e — ink-muted                  */
+  --muted: 240 12.2% 92%; /* #e8e8ed — sunken well                */
+  --muted-foreground: 240 3.1% 38.4%; /* #5f5f65 — ink-muted                  */
 
-  --accent: 37 31% 89.8%; /* #ede7dd — hover, warm not red        */
-  --accent-foreground: 24 10% 10%;
+  --accent: 0 0% 100%; /* #ffffff — hover, neutral not blue    */
+  --accent-foreground: 240 3.3% 11.8%;
 
-  --destructive: 4 61% 34.5%; /* #8e2a22 — danger                     */
+  --destructive: 3 72.7% 44.5%; /* #c4271f — danger                     */
   --destructive-foreground: 0 0% 100%;
 
-  --border: 36 27% 85.5%; /* #e4dcd0 — line                       */
-  --input: 36 27% 85.5%;
-  --ring: 1 52.3% 38.6%; /* #96302f — focus                      */
+  --border: 240 4.8% 79.4%; /* #c8c8cd — line                       */
+  --input: 240 4.8% 79.4%;
+  --ring: 210 100% 40%; /* #0066cc — focus                      */
 
-  --primary-rgb: 150 48 47;
+  --primary-rgb: 0 102 204;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -221,37 +250,41 @@
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   TOPOS DESIGN TOKENS — "Ink & Bone" (Phase 0)
+   TOPOS DESIGN TOKENS — Apple (root of the design language)
 
-   A dedicated, namespaced token layer that COEXISTS with the CRIMSON NOIR
-   variables above. Nothing here redefines an existing `--background`,
-   `--primary`, `--radius`, … token, so the current rendered UI is unchanged
-   until a component opts in by using a `topos-*` utility or `var(--topos-*)`.
+   A dedicated, namespaced token layer that COEXISTS with the semantic variables
+   above. Nothing here redefines an existing `--background`, `--primary`,
+   `--radius`, … token, so a component that has not opted in is unaffected.
 
    Registered as Tailwind utilities in the @theme block above.
    Theme-varying tokens are defined in BOTH themes below; theme-independent
-   tokens (radius, elevation geometry is theme-specific, motion, layout) are
-   declared once in `:root` and inherited by `.light`.
+   tokens (radius, motion, layout) are declared once in `:root` and inherited by
+   `.light`.
+
+   Both layers — these and the semantic HSL triplets above — were re-pointed at
+   the palette in `DESIGN.md` in one change, which is what re-themes the whole
+   application: 140 files resolve colour through `topos-*` and 37 through
+   `bg-card` / `text-foreground`, and no component file was edited.
 ───────────────────────────────────────────────────────────────────────────── */
 :root {
-  /* Canvas and surfaces — warm neutrals, never pure black ───────────────── */
-  --topos-canvas: #12100e;
-  --topos-surface: #1a1714;
-  --topos-surface-raised: #221e1a;
-  --topos-surface-sunken: #0c0a09;
+  /* Canvas and surfaces — neutral, and never warmer than the ink ────────── */
+  --topos-canvas: #000000;
+  --topos-surface: #1d1d1f;
+  --topos-surface-raised: #2d2d2f;
+  --topos-surface-sunken: #0a0a0a;
 
-  /* Text — three steps only, all >= 4.5:1 on the canvas ─────────────────── */
-  --topos-ink: #f5f5f4;
-  --topos-ink-muted: #a8a29e;
-  /* Was #78716c, which measured 3.72:1 on a surface — below AA for the
-     11-12px meta text (timestamps, counts) this step is used for.
-     #8a837d measures 4.78:1 on surface / 5.09:1 on canvas and still reads
-     clearly quieter than --topos-ink-muted (7.08:1). */
-  --topos-ink-subtle: #8a837d;
+  /* Text — three steps only, all >= 4.5:1 on every surface ──────────────── */
+  --topos-ink: #f5f5f7;
+  --topos-ink-muted: #a1a1a6;
+  /* Apple's tertiary grey is #86868b, which measures 4.18:1 on the raised
+     surface — below AA for the 11-12px meta text (timestamps, counts) this step
+     carries. #98989d measures 4.79:1 there and still reads clearly quieter than
+     --topos-ink-muted (5.34:1). The light theme needed the same correction. */
+  --topos-ink-subtle: #98989d;
 
-  /* Brand — oxblood, saturation held below the 80% ceiling ──────────────── */
-  --topos-brand: #b0432f; /* filled surface: 5.69:1 with white text  */
-  --topos-brand-strong: #c4563c; /* ring / icon / focus: 4.29:1 on canvas  */
+  /* Brand — the one chromatic colour, and only one of it ─────────────────── */
+  --topos-brand: #0066cc; /* filled surface: 5.57:1 with white text  */
+  --topos-brand-strong: #2997ff; /* ring / icon / focus: 4.56:1 on raised   */
   --topos-on-brand: #ffffff; /* foreground for the filled surface      */
   --topos-brand-soft: color-mix(
     in oklab,
@@ -259,27 +292,29 @@
     var(--topos-surface)
   );
 
-  /* Brand-as-TEXT is a separate token from the brand fill on purpose. A single
-     value cannot serve both roles in dark mode: the fill #b0432f is 5.69:1 with
-     white (correct for a button) but only 3.34:1 as text on the canvas, while
-     every text-safe tone drops white-on-fill below AA. So:
+  /* Brand-as-TEXT stays separate from the brand fill. `DESIGN.md` splits them
+     itself — `primary: #2997ff` for interactive states, `accent: #0066cc` for
+     links and borders — and the split is load-bearing here too, because the fill
+     is chosen for white-on-fill contrast while the text tone is chosen for
+     contrast against the surfaces:
        --topos-brand        -> use as a BACKGROUND, pair with --topos-on-brand
        --topos-brand-text   -> use as a FOREGROUND (links, inline emphasis)
        --topos-brand-strong -> ring/icon only, never small body text
-     Ratios are asserted in __tests__/contrast.test.js. */
-  --topos-brand-text: #d0765a; /* 5.06:1 worst case, on surface-raised */
-  --topos-brand-text-strong: #de9473; /* 6.77:1 — hover / emphasis      */
+     Ratios are asserted in __tests__/components/contrast.test.js. */
+  --topos-brand-text: #2997ff; /* 4.56:1 worst case, on surface-raised */
+  --topos-brand-text-strong: #5ac8fa; /* 7.03:1 — hover / emphasis      */
 
   /* Status ──────────────────────────────────────────────────────────────── */
-  /* These four are only ever used as TEXT, as a low-alpha border, or as an
-     8px dot — never as a solid fill behind white text (verified by grep). So
-     each value is tuned to clear 4.5:1 on --topos-surface, which is what status
-     text actually sits on. --topos-danger was #b4453a and measured only
-     3.27:1 on a surface; #d3645a measures 4.88:1. */
-  --topos-success: #5c8f72; /* 4.78:1 on surface */
-  --topos-warning: #b07c33; /* 4.91:1 on surface */
-  --topos-danger: #d3645a; /* 4.88:1 on surface (was #b4453a / 3.27:1) */
-  --topos-info: #5b87a6; /* 4.64:1 on surface */
+  /* `DESIGN.md` defines none: "No secondary reds, greens, or warnings dilute the
+     message." An application cannot work that way, so these four are derived in
+     the same register and measured to the same bar. They are only ever TEXT, a
+     low-alpha border, or an 8px dot — never a solid fill behind white text
+     (verified by grep) — so each clears 4.5:1 on the raised surface, which is
+     the worst one they sit on. */
+  --topos-success: #30d158; /* 6.80:1 on raised */
+  --topos-warning: #ffd60a; /* 9.74:1 on raised */
+  --topos-danger: #ff6961; /* 4.87:1 on raised */
+  --topos-info: #64d2ff; /* 7.99:1 on raised */
   --topos-success-soft: color-mix(
     in oklab,
     var(--topos-success) 18%,
@@ -302,50 +337,74 @@
   );
 
   /* Lines ───────────────────────────────────────────────────────────────── */
-  --topos-line: #2c2823;
-  --topos-line-strong: #403a33;
+  --topos-line: #38383a;
+  --topos-line-strong: #545458;
 
-  /* Elevation — one light source, warm-tinted, ambient + key + top hairline */
+  /* Elevation — neutral, no longer warm-tinted.
+     `DESIGN.md` allows exactly one shadow in the entire system: "no shadows on
+     chrome, only the one signature drop-shadow under product imagery resting on
+     a surface", and gives its shape as rgba(0,0,0,0.22) at 3px/5px/30px. Level 3
+     *is* that shape. The lighter and heavier steps are the same shadow at smaller
+     and larger offsets, because this application has chrome that genuinely sits
+     above other chrome — the document had no such surface to measure. */
   --topos-elevation-1:
-    0 1px 2px rgb(0 0 0 / 0.5), 0 1px 1px rgb(0 0 0 / 0.35),
-    inset 0 1px 0 rgb(255 255 255 / 0.045);
+    0 1px 3px rgb(0 0 0 / 0.22), 0 1px 1px rgb(0 0 0 / 0.12),
+    inset 0 1px 0 rgb(255 255 255 / 0.03);
   --topos-elevation-2:
-    0 2px 6px rgb(0 0 0 / 0.55), 0 1px 2px rgb(0 0 0 / 0.4),
-    inset 0 1px 0 rgb(255 255 255 / 0.045);
+    0 2px 6px rgb(0 0 0 / 0.24), 0 1px 2px rgb(0 0 0 / 0.14),
+    inset 0 1px 0 rgb(255 255 255 / 0.03);
   --topos-elevation-3:
-    0 6px 16px rgb(0 0 0 / 0.6), 0 2px 4px rgb(0 0 0 / 0.45),
-    inset 0 1px 0 rgb(255 255 255 / 0.045);
+    0 3px 30px rgb(0 0 0 / 0.22), 0 1px 3px rgb(0 0 0 / 0.18),
+    inset 0 1px 0 rgb(255 255 255 / 0.03);
   --topos-elevation-4:
-    0 16px 40px rgb(0 0 0 / 0.65), 0 4px 10px rgb(0 0 0 / 0.5),
-    inset 0 1px 0 rgb(255 255 255 / 0.045);
-  --topos-highlight: inset 0 1px 0 rgb(255 255 255 / 0.045);
+    0 12px 40px rgb(0 0 0 / 0.3), 0 3px 10px rgb(0 0 0 / 0.2),
+    inset 0 1px 0 rgb(255 255 255 / 0.03);
+  --topos-highlight: inset 0 1px 0 rgb(255 255 255 / 0.03);
 
   /* Focus ───────────────────────────────────────────────────────────────── */
   --topos-focus-ring: var(--topos-brand-strong);
   --topos-focus-ring-offset: var(--topos-canvas);
   --topos-focus-ring-width: 2px;
 
-  /* Radius — five levels, no others ─────────────────────────────────────── */
-  --topos-radius-1: 4px;
+  /* Radius — `DESIGN.md` defines exactly two: `sm: 5px` and `md: 980px`
+     (a full pill). Levels 2-4 are the application's own ladder for surfaces
+     larger than a control, which the document — a marketing page — had no
+     element to measure. Level 1 is the document's 5px. */
+  --topos-radius-1: 5px;
   --topos-radius-2: 8px;
   --topos-radius-3: 12px;
   --topos-radius-4: 16px;
-  --topos-radius-pill: 9999px;
+  --topos-radius-pill: 980px;
 
-  /* Typography ──────────────────────────────────────────────────────────── */
-  --topos-font-display: "Newsreader", Georgia, "Times New Roman", serif;
+  /* Typography — one family, three sizes.
+     `DESIGN.md` sets display, heading *and* body all in SF Pro, so the
+     Newsreader serif that used to carry headings is gone: a serif display face
+     is nowhere in the document. SF Pro is not shipped as a webfont — the stack
+     resolves it on Apple hardware and falls through to Geist, which is already
+     installed, before reaching the generic sans. That is why no font file is
+     added here. */
+  --topos-font-display:
+    "SF Pro Display", -apple-system, BlinkMacSystemFont,
+    var(--font-geist-sans, ui-sans-serif), "Helvetica Neue", Helvetica, Arial,
+    sans-serif;
   --topos-font-sans:
-    var(--font-geist-sans, ui-sans-serif), ui-sans-serif, system-ui,
-    -apple-system, "Segoe UI", sans-serif;
+    "SF Pro Text", -apple-system, BlinkMacSystemFont,
+    var(--font-geist-sans, ui-sans-serif), "Helvetica Neue", Helvetica, Arial,
+    sans-serif;
   --topos-font-mono:
-    var(--font-geist-mono, ui-monospace), ui-monospace, SFMono-Regular, Menlo,
-    Consolas, monospace;
+    "SF Mono", var(--font-geist-mono, ui-monospace), ui-monospace,
+    SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Motion ──────────────────────────────────────────────────────────────── */
-  --topos-duration-micro: 120ms;
+  /* Motion — `DESIGN.md`'s three durations and its one easing curve.
+     20ms is deliberately below perception; the document wants hover feedback to
+     read as instant rather than animated. The document contradicts itself on the
+     slow step — its frontmatter says 1000ms while §6 says "Slow (400ms)" — and
+     the frontmatter wins here because it is the machine-readable token. */
+  --topos-duration-micro: 20ms;
   --topos-duration-enter: 200ms;
   --topos-duration-page: 320ms;
-  --topos-ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --topos-duration-slow: 1000ms;
+  --topos-ease-standard: cubic-bezier(0.4, 0, 0.6, 1);
   --topos-ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
   /* Content widths ──────────────────────────────────────────────────────── */
@@ -374,42 +433,41 @@
    TOPOS DESIGN TOKENS — light theme
 ───────────────────────────────────────────────────────────────────────────── */
 .light {
-  /* Canvas and surfaces */
-  --topos-canvas: #f5f1ea;
-  --topos-surface: #fcfaf6;
+  /* Canvas and surfaces — `DESIGN.md`'s own `background` / `surface` pair.
+     Cards are pure white on the #f5f5f7 canvas and the lift is carried by the
+     shadow, not by a tint, which is how the document's product tiles sit. */
+  --topos-canvas: #f5f5f7;
+  --topos-surface: #ffffff;
   --topos-surface-raised: #ffffff;
-  --topos-surface-sunken: #ede7dd;
+  --topos-surface-sunken: #e8e8ed;
 
-  /* Text */
-  --topos-ink: #1c1917;
-  --topos-ink-muted: #57534e;
-  /* Was #78716c, which measured 4.26:1 on the light canvas — below AA for the
-     12px uppercase eyebrows and meta text this step is used for (the dark
-     theme's value was corrected for the same reason). #6b6560 measures
-     5.10:1 on canvas / 5.51:1 on surface / 4.67:1 on sunken and still reads
-     quieter than --topos-ink-muted (6.78:1). */
-  --topos-ink-subtle: #6b6560;
+  /* Text — Apple's greys darkened until they clear AA on the sunken surface.
+     #6e6e73 measures 4.15:1 there and #86868b 3.35:1; both are in the document
+     and both are below the 4.5:1 its own accessibility section requires. */
+  --topos-ink: #1d1d1f;
+  --topos-ink-muted: #5f5f65; /* 5.19:1 worst case, on surface-sunken */
+  --topos-ink-subtle: #66666c; /* 4.67:1 worst case, on surface-sunken */
 
-  /* Brand */
-  --topos-brand: #96302f; /* filled surface: 7.61:1 with white text  */
-  --topos-brand-strong: #7a1f22; /* ring / icon / focus                    */
+  /* Brand — the document's `accent` for links, and its *recommended* darker blue
+     for the fill. `DESIGN.md` says of `primary` (#2997ff): "Either darken the
+     blue to ~#0052cc for 5.5:1 contrast, or use dark text"; #0052cc is that
+     value, so the button uses it and #2997ff is not used for fills in light. */
+  --topos-brand: #0052cc; /* filled surface: 6.82:1 with white text  */
+  --topos-brand-strong: #0066cc; /* ring / icon / focus: 5.11:1 on canvas   */
   --topos-on-brand: #ffffff;
-  /* In light mode the fill is already text-safe, so brand-text matches it —
-     but it stays a distinct token so a future change to the fill cannot
-     silently break link contrast. */
-  --topos-brand-text: #96302f; /* 6.19:1 worst case, on surface-sunken */
-  --topos-brand-text-strong: #7a1f22; /* 8.34:1 — hover / emphasis      */
+  --topos-brand-text: #0066cc; /* 4.56:1 worst case, on surface-sunken */
+  --topos-brand-text-strong: #0052cc; /* 5.59:1 — hover / emphasis      */
   --topos-brand-soft: color-mix(
     in oklab,
     var(--topos-brand) 10%,
     var(--topos-surface)
   );
 
-  /* Status */
-  --topos-success: #3f6f52;
-  --topos-warning: #8a5a20;
-  --topos-danger: #8e2a22;
-  --topos-info: #2f5a78;
+  /* Status — derived, as in the dark theme, because the document defines none. */
+  --topos-success: #1b7239; /* 4.90:1 worst case, on surface-sunken */
+  --topos-warning: #8a5a00; /* 4.85:1 worst case, on surface-sunken */
+  --topos-danger: #c4271f; /* 4.70:1 worst case, on surface-sunken */
+  --topos-info: #0a6799; /* 5.04:1 worst case, on surface-sunken */
   --topos-success-soft: color-mix(
     in oklab,
     var(--topos-success) 10%,
@@ -431,22 +489,25 @@
     var(--topos-surface)
   );
 
-  /* Lines */
-  --topos-line: #e4dcd0;
-  --topos-line-strong: #cfc4b4;
+  /* Lines — Apple ships #d2d2d7 here; on the #f5f5f7 canvas it separates by
+     only 1.38, fainter than the theme it replaces, so it steps down one notch. */
+  --topos-line: #c8c8cd;
+  --topos-line-strong: #a8a8b0;
 
-  /* Elevation — same light source, warm-tinted to the canvas hue */
+  /* Elevation — the same shadow geometry as the dark theme, neutral rather than
+     warm-tinted, and doing more work here because surface and raised are both
+     pure white. */
   --topos-elevation-1:
-    0 1px 2px rgb(60 42 28 / 0.06), 0 1px 1px rgb(60 42 28 / 0.04),
+    0 1px 3px rgb(0 0 0 / 0.06), 0 1px 1px rgb(0 0 0 / 0.04),
     inset 0 1px 0 rgb(255 255 255 / 0.72);
   --topos-elevation-2:
-    0 2px 6px rgb(60 42 28 / 0.08), 0 1px 2px rgb(60 42 28 / 0.05),
+    0 2px 6px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.05),
     inset 0 1px 0 rgb(255 255 255 / 0.72);
   --topos-elevation-3:
-    0 6px 16px rgb(60 42 28 / 0.1), 0 2px 4px rgb(60 42 28 / 0.06),
+    0 3px 30px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.06),
     inset 0 1px 0 rgb(255 255 255 / 0.72);
   --topos-elevation-4:
-    0 16px 40px rgb(60 42 28 / 0.14), 0 4px 10px rgb(60 42 28 / 0.08),
+    0 12px 40px rgb(0 0 0 / 0.14), 0 3px 10px rgb(0 0 0 / 0.08),
     inset 0 1px 0 rgb(255 255 255 / 0.72);
   --topos-highlight: inset 0 1px 0 rgb(255 255 255 / 0.72);
 

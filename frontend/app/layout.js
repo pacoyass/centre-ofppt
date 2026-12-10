@@ -33,18 +33,13 @@ const geistMono = Geist_Mono({
 });
 
 /**
- * TOPOS display face — self-hosted from `public/fonts/newsreader-latin.woff2`
- * and declared in `globals.css`.
- *
- * `next/font` emitted no `<link rel="preload" as="font">` for Newsreader in this
- * build (zero font preloads in the served HTML, with `experimental.inlineCss`
- * both on and off), while the display face is the largest-contentful-paint
- * element on every page header (components/ui/page-header.jsx). A cold 4x-CPU /
- * Slow-4G trace paid 3,085 ms for it: LCP 6,056 ms cold vs 2,748 ms with the
- * font cached. Owning the file gives a stable URL that `preload()` below can
- * fetch with the document instead of after the stylesheet is parsed.
+ * The Newsreader preload that used to live here was removed with the Apple
+ * re-theme: `DESIGN.md` sets display, heading and body all in SF Pro, so the
+ * serif is referenced by no rule and the `<link rel="preload">` below was paying
+ * a 57 KB font request on the largest-contentful-paint path for nothing. The
+ * measurement that justified it is kept in `globals.css` beside the deleted
+ * `@font-face`, so it can be restored deliberately if a display serif returns.
  */
-const DISPLAY_FONT_URL = "/fonts/newsreader-latin.woff2";
 
 export const metadata = {
   title: {
@@ -62,8 +57,11 @@ export const metadata = {
 };
 
 export const viewport = {
-  themeColor: "#050505",
-  backgroundColor: "#050505",
+  // Matches `--topos-canvas` in the dark theme (#000000). The light canvas is
+  // #f5f5f7, and a single value cannot describe both — a media-query pair here
+  // is a separate change from the palette swap.
+  themeColor: "#000000",
+  backgroundColor: "#000000",
 };
 
 export default async function RootLayout({ children }) {
@@ -97,17 +95,6 @@ export default async function RootLayout({ children }) {
         className="min-h-full flex flex-col bg-background text-foreground transition-colors duration-500"
         suppressHydrationWarning
       >
-        {/* Preload first in the document: the display face is the LCP element on
-            every page header, and without this the browser only discovers it
-            once the inline stylesheet (~110 KB into the HTML) has been parsed.
-            React 19 hoists this <link> into <head> when it can. */}
-        <link
-          rel="preload"
-          href={DISPLAY_FONT_URL}
-          as="font"
-          type="font/woff2"
-          crossOrigin="anonymous"
-        />
         <script
           nonce={nonce}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: required for SSR theme flash prevention

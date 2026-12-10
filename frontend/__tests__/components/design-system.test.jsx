@@ -57,27 +57,28 @@ describe("TOPOS design tokens", () => {
   it("defines the theme-varying tokens in the dark theme", () => {
     const root = lastBlock(css, ":root");
 
-    expect(root).toContain("--topos-canvas: #12100e");
-    expect(root).toContain("--topos-surface: #1a1714");
-    expect(root).toContain("--topos-surface-raised: #221e1a");
-    expect(root).toContain("--topos-surface-sunken: #0c0a09");
-    expect(root).toContain("--topos-ink: #f5f5f4");
-    expect(root).toContain("--topos-ink-muted: #a8a29e");
-    // Raised from #78716c in Phase 1.1: that value measured 3.72:1 on a
-    // surface, below AA for the small meta text this step is used for.
-    expect(root).toContain("--topos-ink-subtle: #8a837d");
-    expect(root).toContain("--topos-brand: #b0432f");
-    expect(root).toContain("--topos-brand-strong: #c4563c");
-    // Phase 1.1 split the brand role: the fill and the foreground are separate
-    // tokens because no single value clears AA in both roles in dark mode.
-    expect(root).toContain("--topos-brand-text: #d0765a");
-    expect(root).toContain("--topos-brand-text-strong: #de9473");
-    expect(root).toContain("--topos-success: #5c8f72");
-    expect(root).toContain("--topos-warning: #b07c33");
-    // Raised from #b4453a in Phase 1.1: 3.27:1 on a surface was below AA.
-    expect(root).toContain("--topos-danger: #d3645a");
-    expect(root).toContain("--topos-info: #5b87a6");
-    expect(root).toContain("--topos-line: #2c2823");
+    expect(root).toContain("--topos-canvas: #000000");
+    expect(root).toContain("--topos-surface: #1d1d1f");
+    expect(root).toContain("--topos-surface-raised: #2d2d2f");
+    expect(root).toContain("--topos-surface-sunken: #0a0a0a");
+    expect(root).toContain("--topos-ink: #f5f5f7");
+    expect(root).toContain("--topos-ink-muted: #a1a1a6");
+    // Apple publishes #86868b for this step; it measures 4.18:1 on the raised
+    // surface, below AA for the small meta text the step carries.
+    expect(root).toContain("--topos-ink-subtle: #98989d");
+    // `DESIGN.md`'s `accent`, not its `primary`: white on #2997ff is 2.4:1, the
+    // failure the document's own accessibility section reports.
+    expect(root).toContain("--topos-brand: #0066cc");
+    expect(root).toContain("--topos-brand-strong: #2997ff");
+    // The split survives the palette change: the fill is chosen for white-on-fill
+    // contrast and the text tone for contrast against the surfaces.
+    expect(root).toContain("--topos-brand-text: #2997ff");
+    expect(root).toContain("--topos-brand-text-strong: #5ac8fa");
+    expect(root).toContain("--topos-success: #30d158");
+    expect(root).toContain("--topos-warning: #ffd60a");
+    expect(root).toContain("--topos-danger: #ff6961");
+    expect(root).toContain("--topos-info: #64d2ff");
+    expect(root).toContain("--topos-line: #38383a");
     expect(root).toContain("--topos-elevation-1:");
     expect(root).toContain("--topos-elevation-4:");
     expect(root).toContain("--topos-focus-ring:");
@@ -86,25 +87,28 @@ describe("TOPOS design tokens", () => {
   it("defines the theme-varying tokens in the light theme", () => {
     const light = lastBlock(css, ".light");
 
-    expect(light).toContain("--topos-canvas: #f5f1ea");
-    expect(light).toContain("--topos-surface: #fcfaf6");
+    expect(light).toContain("--topos-canvas: #f5f5f7");
+    expect(light).toContain("--topos-surface: #ffffff");
     expect(light).toContain("--topos-surface-raised: #ffffff");
-    expect(light).toContain("--topos-surface-sunken: #ede7dd");
-    expect(light).toContain("--topos-ink: #1c1917");
-    expect(light).toContain("--topos-ink-muted: #57534e");
-    expect(light).toContain("--topos-ink-subtle: #6b6560");
-    expect(light).toContain("--topos-brand: #96302f");
-    expect(light).toContain("--topos-brand-strong: #7a1f22");
-    // Light keeps the text token values equal to the fill (it is already
-    // text-safe) but declares them separately, so a future change to the fill
-    // cannot silently break link contrast.
-    expect(light).toContain("--topos-brand-text: #96302f");
-    expect(light).toContain("--topos-brand-text-strong: #7a1f22");
-    expect(light).toContain("--topos-success: #3f6f52");
-    expect(light).toContain("--topos-warning: #8a5a20");
-    expect(light).toContain("--topos-danger: #8e2a22");
-    expect(light).toContain("--topos-info: #2f5a78");
-    expect(light).toContain("--topos-line: #e4dcd0");
+    expect(light).toContain("--topos-surface-sunken: #e8e8ed");
+    expect(light).toContain("--topos-ink: #1d1d1f");
+    // Apple's #6e6e73 / #86868b measure 4.15:1 and 3.35:1 on the sunken surface,
+    // both below the 4.5:1 the document's own accessibility section requires.
+    expect(light).toContain("--topos-ink-muted: #5f5f65");
+    expect(light).toContain("--topos-ink-subtle: #66666c");
+    // The document's recommended darker blue for a filled button ("darken the
+    // blue to ~#0052cc for 5.5:1 contrast"), with its `accent` kept for links.
+    expect(light).toContain("--topos-brand: #0052cc");
+    expect(light).toContain("--topos-brand-strong: #0066cc");
+    expect(light).toContain("--topos-brand-text: #0066cc");
+    expect(light).toContain("--topos-brand-text-strong: #0052cc");
+    expect(light).toContain("--topos-success: #1b7239");
+    expect(light).toContain("--topos-warning: #8a5a00");
+    expect(light).toContain("--topos-danger: #c4271f");
+    expect(light).toContain("--topos-info: #0a6799");
+    // The document's own separator (#d2d2d7) separates by only 1.38 on the
+    // #f5f5f7 canvas, fainter than the theme it replaces.
+    expect(light).toContain("--topos-line: #c8c8cd");
     expect(light).toContain("--topos-elevation-1:");
     expect(light).toContain("--topos-elevation-4:");
     expect(light).toContain("--topos-focus-ring:");
@@ -112,11 +116,14 @@ describe("TOPOS design tokens", () => {
 
   it("defines exactly five radius levels, once each", () => {
     const expected = [
-      "--topos-radius-1: 4px",
+      // `DESIGN.md` defines `sm: 5px` and `md: 980px`; level 1 and the pill are
+      // those two values, and levels 2-4 are the application's own ladder for
+      // surfaces larger than a control.
+      "--topos-radius-1: 5px",
       "--topos-radius-2: 8px",
       "--topos-radius-3: 12px",
       "--topos-radius-4: 16px",
-      "--topos-radius-pill: 9999px",
+      "--topos-radius-pill: 980px",
     ];
 
     for (const declaration of expected) {

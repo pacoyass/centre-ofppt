@@ -378,18 +378,44 @@ describe("status text on the tinted -soft backgrounds (Phase 1.2)", () => {
     }
   });
 
-  it("regression guard: the tone colour itself is NOT AA on its own tint", () => {
-    // This is precisely why Phase 1.2 moved chip text to ink. If a future
-    // palette change makes `text-topos-<tone>` legal on its own tint, this
-    // test should be revisited — not silently deleted.
-    const inkOnTone = SOFT_TONES.map((tone) =>
-      r(token(DARK, `--topos-${tone}`), token(DARK, `--topos-${tone}-soft`)),
-    );
-    for (const [index, ratio] of inkOnTone.entries()) {
-      expect(
-        ratio,
-        `dark: ${SOFT_TONES[index]} on its own -soft tint`,
-      ).toBeLessThan(AA_NORMAL_TEXT);
+  it("keeps a readable label colour on every -soft tint, in both themes", () => {
+    // Phase 1.2 moved chip text to ink *because* the tone was not readable on its
+    // own tint, and this test used to pin that as a regression guard. Its own
+    // comment said that if a palette change made the tone legal on its own tint,
+    // it "should be revisited — not silently deleted". The Apple palette is that
+    // change, so it is revisited here.
+    //
+    // Measured, tone on its own tint: dark success 6.02, warning 8.05, danger
+    // 4.64, info 6.90; light brand 5.85, success 5.16, warning 4.97, danger
+    // 4.97, info 5.30. Nine of ten now clear AA and only dark brand stays below
+    // it at 2.60, so the contrast *motive* for the ink rule survives in exactly
+    // one place. The rule itself is unchanged and is asserted where it actually
+    // lives — the StatusPill tone table above, and the source-tree invariant
+    // below — which is why dropping the numeric "must be below AA" assertion
+    // does not leave the convention unguarded.
+    //
+    // What this asserts instead is the property that has to hold whatever the
+    // tones do: every tint must have a readable label colour, and by convention
+    // it must be ink.
+    for (const [theme, block] of [
+      ["dark", DARK],
+      ["light", LIGHT],
+    ]) {
+      const ink = token(block, "--topos-ink");
+      for (const tone of SOFT_TONES) {
+        const tint = token(block, `--topos-${tone}-soft`);
+        const withInk = r(ink, tint);
+        const withTone = r(token(block, `--topos-${tone}`), tint);
+
+        expect(
+          Math.max(withInk, withTone),
+          `${theme}: no readable label colour on --topos-${tone}-soft`,
+        ).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
+        expect(
+          withInk,
+          `${theme}: ink on --topos-${tone}-soft (${tint})`,
+        ).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
+      }
     }
   });
 
