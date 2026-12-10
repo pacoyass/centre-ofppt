@@ -2,8 +2,38 @@
 // ("The `withSentryConfig` Entry Point Moved", v10-to-v11 migration guide).
 import { withSentryConfig } from "@sentry/nextjs/config";
 
+/**
+ * Extra origins the dev server will answer.
+ *
+ * Next 16 blocks cross-origin requests to dev assets and endpoints, and the dev
+ * server only allows `localhost`, its subdomains and the hostname it was started
+ * with. A tunnel used to show the app to someone else is neither, so it has to be
+ * listed here or its requests for `/_next/*` are refused.
+ *
+ * Read from the environment rather than written down because a tunnel hostname is
+ * per-session and disposable: committing one would put a dead host in the
+ * repository and invite the next person to edit it instead of setting a variable.
+ * It comes from `.env.local`, which is not tracked.
+ *
+ * Entries are matched on the request's `Origin` **hostname** only - no scheme, no
+ * port - so an entry is written bare, e.g. `my-tunnel-3000.uks1.devtunnels.ms`.
+ * (`*` stands in for exactly one label, `**` for one or more, at the start only.)
+ *
+ * Unset is the normal case, and it changes nothing: `dev`, `build` and CI all keep
+ * working with no origin configured.
+ *
+ * @see node_modules/next/dist/docs/app/api-reference/config/next-config-js/allowedDevOrigins.md
+ */
+const devAllowedOrigins = (process.env.DEV_ALLOWED_ORIGINS || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  ...(devAllowedOrigins.length > 0
+    ? { allowedDevOrigins: devAllowedOrigins }
+    : {}),
   // Defaults to `.next`, so nothing changes for `dev`, `build`, CI or the existing
   // scripts. The override lets an end-to-end run serve a second instance on another
   // port without sharing `.next` with a `next dev` that is already running: two Next
