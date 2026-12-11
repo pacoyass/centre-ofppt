@@ -12,13 +12,28 @@ import { configDefaults, defineConfig } from 'vitest/config';
  */
 const TEST_LOG_DIR = mkdtempSync(join(tmpdir(), 'topos-test-logs-'));
 
+/**
+ * The two suites that need a PostgreSQL database of their own.
+ *
+ * `race-integration` in CI is the only job that provides one, and it runs these two files by
+ * path. Every other job — and an ordinary `npm test` — collects them through `include` above
+ * and would have them *skip*, because no `topos_race_` database is configured there. Harmless
+ * in memory mode, but in `backend-redis` a skip fails the zero-skip assertion
+ * (`scripts/assert-redis-tests-ran.mjs`), so that job excludes them with
+ * `VITEST_EXCLUDE_RACE_DB=1`.
+ */
+const RACE_INTEGRATION_SUITES = [
+  'src/modules/packet-tracer/__tests__/assessment-kind-race.integration.test.js',
+  'src/modules/packet-tracer/__tests__/packet-tracer-lock.integration.test.js',
+];
+
 export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
     include: ['src/**/*.test.js'],
     /**
-     * CI split for the one destructive suite.
+     * CI split for the one destructive suite, and for the two isolated ones.
      *
      * `src/__tests__/a1h-role-seed.test.js` spawns the role-seed CLI against a live
      * database and can DELETE users, audit rows and refresh tokens
@@ -28,17 +43,25 @@ export default defineConfig({
      * freshly provisioned database, where `A1H_DISPOSABLE_DB=1` is scoped to that
      * single invocation.
      *
+     * The two `*.integration.test.js` suites are excluded the same way, by the same
+     * mechanism: they require a `topos_race_` database, `race-integration` is the only
+     * job that has one, and a skip here would fail the zero-skip assertion below.
+     * Excluding a file is preferred over loosening that assertion, which is what keeps
+     * "nothing skipped" true rather than merely unreported.
+     *
      * `configDefaults.exclude` is spread first on purpose: a bare `exclude` would
      * REPLACE Vitest's defaults and send the runner scanning `node_modules`.
      *
-     * Unset locally, so a developer's `npm test` still includes the file — and its
-     * destructive case stays skipped there, because the flag is never set outside
-     * that one CI invocation.
+     * Unset locally, so a developer's `npm test` still includes both files — and their
+     * isolated cases stay skipped there, because no `topos_race_` database is configured.
      */
     exclude: [
       ...configDefaults.exclude,
       ...(process.env.VITEST_EXCLUDE_A1H === '1'
         ? ['src/__tests__/a1h-role-seed.test.js']
+        : []),
+      ...(process.env.VITEST_EXCLUDE_RACE_DB === '1'
+        ? RACE_INTEGRATION_SUITES
         : []),
     ],
     fileParallelism: false,
