@@ -97,7 +97,7 @@ const VERSION_SELECT = {
   instructions: true,
   packetTracerTemplateId: true,
   packetTracerSpec: true,
-  assessment: { select: { id: true, teacherId: true, type: true } },
+  assessment: { select: { id: true, teacherId: true, type: true, kind: true } },
   packetTracerTemplate: {
     select: {
       id: true,
@@ -229,8 +229,19 @@ export function currentDefinitionHash(version) {
  * @returns {Promise<object>}
  * @throws {NotFoundError}
  */
-async function loadOwnedVersion(teacherId, assessmentId, versionId) {
-  const version = await prisma.assessmentVersion.findFirst({
+async function loadOwnedVersion(teacherId, assessmentId, versionId, client) {
+  /*
+   * The client is defaulted here rather than as a parameter default, deliberately.
+   *
+   * `src/__tests__/prisma-global-independence.test.js` forbids the destructured/parameter
+   * shape `client = prisma` across `src/`: on a file whose import is named something other
+   * than `prisma` it binds the identifier to nothing and fails one line later at the first
+   * member access. A default parameter hides that from the rail, and Biome wrapping the
+   * parameter list is what made the pattern visible here — the rail was right to fire.
+   */
+  const db = client ?? prisma;
+
+  const version = await db.assessmentVersion.findFirst({
     where: { id: versionId, assessmentId, assessment: { teacherId } },
     select: VERSION_SELECT,
   });
@@ -265,6 +276,50 @@ function assertDraft(version) {
  */
 function rethrowSpecError(error) {
   throw new BadRequestError(error.message);
+}
+
+/**
+ * Refuses Packet Tracer content on an assessment whose kind is theoretical.
+ *
+ * ## Why this exists in the service
+ *
+ * The wizard shows the Packet Tracer panel only for a practical assessment, but that is a
+ * property of one client. The version routes are reachable directly, so the rule has to
+ * hold where the write happens.
+ *
+ * ## Why `null` is allowed, and why that is not a guess
+ *
+ * Every assessment written before the kind column existed has none, and the editor asks
+ * its teacher rather than inventing one. Until that answer exists the premise of this
+ * refusal — that the assessment is theoretical — has not been established, so refusing
+ * would be the guess. A `null` assessment is accepted here and accepted by the question
+ * guard too; the two agree because they read the same column the same way.
+ *
+ * ## Why clearing is still allowed
+ *
+ * A theoretical assessment holding a template is reachable: a legacy row that already
+ * carried one, answered "THEORETICAL" afterwards. Clearing is the only way out of that
+ * state, and a guard that made an inconsistent row permanent would be worse than the
+ * inconsistency. So what is refused is a call that would **store** a template or a
+ * specification — the direction that creates the state. A call that only removes them
+ * moves toward the invariant and is let through.
+ *
+ * @param {string|null} kind the assessment's persisted kind
+ * @param {{templateId?: string|null, spec?: object|null}} input
+ * @throws {ConflictError} with `ASSESSMENT_KIND_MISMATCH`
+ */
+function assertKindAllowsPacketTracer(kind, { templateId, spec }) {
+  if (kind !== 'THEORETICAL') return;
+
+  const storesTemplate = typeof templateId === 'string' && templateId !== '';
+  const storesSpec = spec !== undefined && spec !== null;
+
+  if (storesTemplate || storesSpec) {
+    throw new ConflictError(
+      'This is a theoretical assessment, so it has no Packet Tracer configuration',
+      'ASSESSMENT_KIND_MISMATCH',
+    );
+  }
 }
 
 /**
@@ -562,66 +617,129 @@ export class PacketTracerService {
     const version = await loadOwnedVersion(teacherId, assessmentId, versionId);
     assertDraft(version);
 
-    const data = {};
+    /*
+     * The kind check, the row lock and every write share one transaction.
+     *
+     * ## The race this closes
+     *
+     * `AssessmentService.updateAssessment` refuses to answer a legacy assessment
+     * "THEORETICAL" while its draft version holds a template, and it reads that template
+     * under `SELECT … FOR UPDATE` on the version row. Without a lock on this side, the two
+     * could interleave: this method could read `kind = NULL` (the guard passes), the
+     * assessment could be answered "theoretical" and commit, and then this method's write
+     * would store a template against an assessment that is now theoretical. Reading the
+     * kind under the same lock is what makes the pair serialise on the row rather than on
+     * timing.
+     *
+     * ## Why the lock comes before the read, and the read before the write
+     *
+     * A lock taken after the kind was read would guard nothing: the value would already be
+     * stale. So the order is lock, then re-read everything the guard and the spec check
+     * depend on, then write — and all three inside the transaction, because a transaction's
+     * locks are released at its end and a lock held by a finished transaction holds nothing.
+     *
+     * ## Why the first load is still outside
+     *
+     * `loadOwnedVersion` and `assertDraft` run before the transaction so a foreign or
+     * missing version answers `404`, and a published one answers `409`, before this method
+     * locks a row — locking a row the caller does not own would be a side effect on another
+     * teacher's data even if it is released immediately. They are then re-run under the
+     * lock, so the values the guard and the spec check use are the committed ones.
+     *
+     * ## What this does not cover
+     *
+     * Nothing else writes `packetTracerTemplateId` or `packetTracerSpec`: the only other
+     * writers of this row are `assessment.service.js` (the patch, whose field list excludes
+     * both) and `question.service.js` (the point total). Those take no lock, but they
+     * cannot touch the association this guard protects.
+     */
+    await prisma.$transaction(async (tx) => {
+      // Parameterised: the id travels as a bind parameter, never interpolated into the
+      // statement text.
+      await tx.$queryRaw`SELECT id FROM assessment_versions WHERE id = ${versionId} FOR UPDATE`;
 
-    if (templateId !== undefined) {
-      if (templateId === null) {
-        // Clearing the template without clearing the spec would leave a
-        // specification describing a build against nothing. They go together.
-        data.packetTracerTemplateId = null;
-        data.packetTracerSpec = null;
-      } else {
-        const template = await prisma.packetTracerTemplate.findFirst({
-          where: { id: templateId, active: true },
-          select: { id: true },
-        });
-        if (!template)
-          throw new BadRequestError('Packet Tracer template not found');
-        data.packetTracerTemplateId = template.id;
-      }
-    }
+      const locked = await loadOwnedVersion(
+        teacherId,
+        assessmentId,
+        versionId,
+        tx,
+      );
+      assertDraft(locked);
 
-    if (spec !== undefined && data.packetTracerSpec === undefined) {
-      if (spec === null) {
-        data.packetTracerSpec = null;
-      } else {
-        // A specification describes a build *against a template*: it names the
-        // devices to add on top of that template's topology and the removals to
-        // make from it. Without a template it describes nothing, and the previous
-        // behaviour stored it anyway — a state the publication gate then read as
-        // "no practical part", so an exam could be published with the teacher's
-        // practical intent silently dropped. Refused here, where the teacher can
-        // still fix it.
-        const willHaveTemplate =
-          data.packetTracerTemplateId !== undefined
-            ? data.packetTracerTemplateId !== null
-            : Boolean(version.packetTracerTemplateId);
+      // The persisted kind, read under the lock. Ownership and the draft rule have already
+      // been answered, so a refusal here is the only thing this can report.
+      assertKindAllowsPacketTracer(locked.assessment?.kind ?? null, {
+        templateId,
+        spec,
+      });
 
-        if (!willHaveTemplate) {
-          throw new BadRequestError(
-            'Select a Packet Tracer template before describing the practical exam',
-            'PACKET_TRACER_TEMPLATE_REQUIRED',
-          );
+      const data = {};
+
+      if (templateId !== undefined) {
+        if (templateId === null) {
+          // Clearing the template without clearing the spec would leave a
+          // specification describing a build against nothing. They go together.
+          data.packetTracerTemplateId = null;
+          data.packetTracerSpec = null;
+        } else {
+          const template = await tx.packetTracerTemplate.findFirst({
+            where: { id: templateId, active: true },
+            select: { id: true },
+          });
+          if (!template)
+            throw new BadRequestError('Packet Tracer template not found');
+          data.packetTracerTemplateId = template.id;
         }
+      }
 
-        // Normalise before storing so the persisted shape is the one the adapter
-        // will read, and so a malformed specification is refused at the edit
-        // rather than at the Test button.
-        try {
-          data.packetTracerSpec = normaliseSpec(spec);
-        } catch (error) {
-          if (error instanceof BuildSpecError) rethrowSpecError(error);
-          throw error;
+      if (spec !== undefined && data.packetTracerSpec === undefined) {
+        if (spec === null) {
+          data.packetTracerSpec = null;
+        } else {
+          // A specification describes a build *against a template*: it names the
+          // devices to add on top of that template's topology and the removals to
+          // make from it. Without a template it describes nothing, and the previous
+          // behaviour stored it anyway — a state the publication gate then read as
+          // "no practical part", so an exam could be published with the teacher's
+          // practical intent silently dropped. Refused here, where the teacher can
+          // still fix it.
+          //
+          // The template is read from the locked row, not from the read that opened this
+          // call: a version whose template was written while this transaction waited on
+          // the lock must be judged on what it holds now.
+          const willHaveTemplate =
+            data.packetTracerTemplateId !== undefined
+              ? data.packetTracerTemplateId !== null
+              : Boolean(locked.packetTracerTemplateId);
+
+          if (!willHaveTemplate) {
+            throw new BadRequestError(
+              'Select a Packet Tracer template before describing the practical exam',
+              'PACKET_TRACER_TEMPLATE_REQUIRED',
+            );
+          }
+
+          // Normalise before storing so the persisted shape is the one the adapter
+          // will read, and so a malformed specification is refused at the edit
+          // rather than at the Test button.
+          try {
+            data.packetTracerSpec = normaliseSpec(spec);
+          } catch (error) {
+            if (error instanceof BuildSpecError) rethrowSpecError(error);
+            throw error;
+          }
         }
       }
-    }
 
-    if (Object.keys(data).length === 0) {
-      throw new BadRequestError('Provide templateId or spec');
-    }
+      if (Object.keys(data).length === 0) {
+        throw new BadRequestError('Provide templateId or spec');
+      }
 
-    await prisma.assessmentVersion.update({ where: { id: versionId }, data });
+      await tx.assessmentVersion.update({ where: { id: versionId }, data });
+    });
 
+    // After the commit, never inside it: this reads through the root client, so it would
+    // otherwise see the pre-commit state of the very row it is reporting on.
     return PacketTracerService.getTestState({
       teacherId,
       assessmentId,
