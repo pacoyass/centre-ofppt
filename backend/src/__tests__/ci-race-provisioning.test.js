@@ -107,6 +107,18 @@ function nameIn(url) {
 }
 
 /**
+ * A scalar's value from a declared job body, with surrounding quotes removed, or `null`.
+ *
+ * Needed for `POSTGRES_PASSWORD`, where a regex over the raw text is not enough: `''` is a
+ * non-empty match for `\S+`, so `/POSTGRES_PASSWORD:\s*\S+/` accepts an emptied credential —
+ * verified by mutation, and the reason this helper exists rather than a second regex.
+ */
+function scalarValue(body, key) {
+  const match = new RegExp(`^\\s*${key}:\\s*(.*?)\\s*$`, 'm').exec(body);
+  return match ? match[1].replace(/^['"]|['"]$/g, '') : null;
+}
+
+/**
  * A job body with its comment and blank lines removed.
  *
  * Assertions about what a job *declares* must not be answerable by prose. The workflow comments
@@ -314,6 +326,95 @@ describe('the shared suites do not collect the race files', () => {
     expect(preamble).not.toMatch(/TOPOS_RACE_DB_REQUIRED/);
     expect(preamble).not.toMatch(/VITEST_EXCLUDE_RACE_DB/);
     expect(preamble).not.toMatch(/^env:\s*$/m);
+  });
+});
+
+describe('the race job authenticates without a stored password, and only it does', () => {
+  /*
+   * The race job's PostgreSQL declares `POSTGRES_HOST_AUTH_METHOD: trust` instead of a
+   * `POSTGRES_PASSWORD`. A secret scanner flagged the password literal this branch had added
+   * (`ci.yml:318` in commit `ff5cfc1`), and the replacement removes the credential rather than
+   * masking it.
+   *
+   * The safety of that rests entirely on *where* it applies: a per-run container with no
+   * `volumes:`, holding only what this job creates, whose password was the published literal
+   * `postgres` anyway. Upstream documents `trust` as "not recommended" for the general case, so
+   * the confinement is the property worth pinning — not the setting itself.
+   */
+  /*
+   * Matched on the **value**, not the key. `POSTGRES_HOST_AUTH_METHOD: scram-sha-256` written
+   * out explicitly is a hardening, and a tripwire that red-lights a security improvement is a
+   * tripwire somebody deletes.
+   */
+  const trustProviders = [...jobs.keys()].filter((name) =>
+    /POSTGRES_HOST_AUTH_METHOD:\s*['"]?trust['"]?/.test(declared(name)),
+  );
+
+  it('is confined to the race job', () => {
+    expect(
+      trustProviders,
+      '`POSTGRES_HOST_AUTH_METHOD: trust` must not appear outside the disposable topos_race_ ' +
+        'job. It accepts any client that reaches the port without a password, which is safe ' +
+        'only for a container that exists for one job. If you have deliberately changed the ' +
+        'auth model for every CI database, update this test and say why in the commit message.',
+    ).toEqual(['race-integration']);
+  });
+
+  it('sets the method to trust', () => {
+    expect(declared('race-integration')).toMatch(
+      /POSTGRES_HOST_AUTH_METHOD:\s*['"]?trust['"]?/,
+    );
+  });
+
+  it('declares no POSTGRES_PASSWORD in the race job', () => {
+    expect(declared('race-integration')).not.toMatch(/POSTGRES_PASSWORD/);
+  });
+
+  it('carries no password in any of its DATABASE_URLs', () => {
+    // The point of the change: a connection string in this job has nothing to leak into a
+    // world-readable log. Checked as text as well as parsed, because the threat this addresses
+    // is a scanner reading characters, not `pg` reading a URL.
+    const urls = databaseUrls(declared('race-integration'));
+
+    expect(urls.length).toBeGreaterThan(0);
+    for (const url of urls) {
+      const parsed = new URL(url);
+
+      expect(parsed.password, url).toBe('');
+      expect(url, url).not.toMatch(/password=/i);
+      expect(parsed.hostname, url).toBe('localhost');
+      expect(parsed.port, url).toBe('5432');
+      expect(nameIn(url), url).toBe('topos_race_c0de0001');
+    }
+  });
+
+  it('leaves the other three services password-authenticated, in the service and in the URL', () => {
+    // A guard in the other direction. `trust` was chosen for one throwaway container, and
+    // stripping the credential from a service that might one day point somewhere real is exactly
+    // the change this test exists to stop. Both halves are asserted because either one alone can
+    // be broken without the other: `POSTGRES_PASSWORD: ''` leaves the service unable to
+    // authenticate, and a URL with no password leaves the steps unable to authenticate.
+    for (const job of ['backend', 'backend-redis', 'a1h-role-seed']) {
+      // The value, not the presence of the key: `POSTGRES_PASSWORD: ''` leaves the service
+      // unable to authenticate, and a `\S+` regex accepts it because two quote characters are
+      // not whitespace.
+      expect(scalarValue(declared(job), 'POSTGRES_PASSWORD'), job).toBeTruthy();
+
+      const urls = databaseUrls(declared(job));
+      expect(urls.length, job).toBeGreaterThan(0);
+
+      for (const url of urls) {
+        expect(new URL(url).password, `${job}: ${url}`).not.toBe('');
+      }
+    }
+  });
+
+  it('still exposes the port the steps connect to', () => {
+    // The URLs are asserted to be on `localhost:5432` above, so this mapping is the one they
+    // reach. Without it the job dies on ECONNREFUSED with every other assertion green.
+    expect(declared('race-integration')).toMatch(
+      /^\s*-\s*['"]?5432:5432['"]?\s*$/m,
+    );
   });
 });
 

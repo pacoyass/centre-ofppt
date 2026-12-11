@@ -311,11 +311,27 @@ jobs:
 
     services:
       # Dedicated, ephemeral, no volume, and named to the pattern the gate accepts.
+      #
+      # `POSTGRES_HOST_AUTH_METHOD: trust` removes the credential rather than hiding it. Two facts
+      # make that safe **here and nowhere else**: the container is created at job start and
+      # declares no `volumes:`, and the only durable state it ever holds is the migrated schema
+      # plus the one fixture row this job seeds — all of it gone with the runner. The secret it
+      # replaces is the default this file already publishes in the three services above, so
+      # `trust` grants no reachability, privilege or lifetime that the published secret did not
+      # already grant — while `postgres` is the only role and no migration creates another. It
+      # does mean a `DATABASE_URL` in this job carries no credential at all, which is strictly
+      # less to leak into a world-readable log.
+      #
+      # ⚠️ Do not copy this service block into another job. Upstream documents `trust` as "not
+      # recommended" because it accepts any client that reaches the port without a password —
+      # harmless for a container that exists for one job, and a serious downgrade for a database
+      # whose secret is not already public. `ci-race-provisioning.test.js` fails if `trust` ever
+      # appears in another job of this workflow.
       postgres:
         image: postgres:15
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_DB: topos_race_c0de0001
         ports:
           - 5432:5432
@@ -359,13 +375,13 @@ jobs:
         working-directory: ./backend
         run: npx prisma generate --config ./prisma.config.js
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/topos_race_c0de0001
+          DATABASE_URL: postgresql://postgres@localhost:5432/topos_race_c0de0001
 
       - name: Apply migrations
         working-directory: ./backend
         run: npx prisma migrate deploy --config ./prisma.config.js
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/topos_race_c0de0001
+          DATABASE_URL: postgresql://postgres@localhost:5432/topos_race_c0de0001
 
       # The lock suite takes `SELECT … FOR UPDATE` on an existing `users` row and fails on an
       # empty table, so the freshly migrated database needs exactly one. The seed checks the
@@ -375,7 +391,7 @@ jobs:
         working-directory: ./backend
         run: node scripts/seed-race-fixture.mjs
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/topos_race_c0de0001
+          DATABASE_URL: postgresql://postgres@localhost:5432/topos_race_c0de0001
           REDIS_REQUIRED: 'false'
           NODE_ENV: test
 
@@ -386,7 +402,7 @@ jobs:
           src/modules/packet-tracer/__tests__/assessment-kind-race.integration.test.js
           src/modules/packet-tracer/__tests__/packet-tracer-lock.integration.test.js
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/topos_race_c0de0001
+          DATABASE_URL: postgresql://postgres@localhost:5432/topos_race_c0de0001
           TOPOS_RACE_DB_REQUIRED: '1'
           REDIS_URL: redis://127.0.0.1:6399
           TOKEN_ISSUER: ci-test-issuer
