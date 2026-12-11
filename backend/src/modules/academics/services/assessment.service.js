@@ -661,23 +661,21 @@ export class AssessmentService {
      * version holds — an assessment that already has a kind must answer `IMMUTABLE` whether
      * or not a template is present.
      *
-     * ## Race safety, and the window that remains
+     * ## Race safety
      *
-     * **Closed.** `packetTracerTemplateId` is written by exactly one statement in this
-     * codebase — `PacketTracerService.updateSetting` — and never by `updateAssessment`,
+     * **Closed on both sides.** `packetTracerTemplateId` is written by exactly one statement in
+     * this codebase — `PacketTracerService.updateSetting` — and never by `updateAssessment`,
      * whose patch is built from an explicit allow-list that does not include it. So no
      * concurrent call to *this* method can change the value this check reads, and the
-     * compare-and-swap already guarantees only one kind answer wins. The row is also read
-     * under `FOR UPDATE`, so a template write that is still uncommitted when the lock is
-     * taken is waited for and then seen.
+     * compare-and-swap already guarantees only one kind answer wins.
      *
-     * **Open, and not fixable from here.** `updateSetting` reads the kind and writes the
-     * template without holding a lock across the two. A call that has already read
-     * `kind = NULL`, and whose `UPDATE` starts after this transaction commits, blocks on the
-     * row lock, proceeds once this transaction releases it, and stores the template against
-     * an assessment that is now theoretical. Closing that needs `updateSetting` to hold the
-     * same lock across its own guard and write — a change to a guard that is already
-     * completed and out of scope here. It is reported rather than claimed.
+     * Both writers take the same lock, and take it first: `updateSetting` issues
+     * `SELECT … FOR UPDATE` on this `assessment_versions` row before it reads the kind and
+     * before it writes the template, exactly as this method does before its own check. A
+     * template write that is still uncommitted when the lock is taken is therefore waited for
+     * and then seen, and the interleaving that would store a template against an assessment
+     * turned theoretical mid-flight has no window to occur in. Neither side depends on the
+     * other's timing.
      */
     await prisma.$transaction(async (tx) => {
       if (data.kind !== undefined) {
