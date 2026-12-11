@@ -1,4 +1,5 @@
 import { toServerTimeIso } from '../../../core/utils/serialize.js';
+import { ASSESSMENT_KINDS } from '../schemas/assessment.schemas.js';
 
 /**
  * Assessment response shaping — `api_contracts.md` § 3 (Assessments).
@@ -59,6 +60,17 @@ export function toAssessmentDTO(assessment) {
   return {
     id: assessment.id,
     type: assessment.type,
+    /**
+     * `null` on a row written before the column existed, and `null` for anything this
+     * serializer cannot name.
+     *
+     * The column is a Postgres enum, so the database already guarantees one of the two
+     * values — the check is not defence against the database but an explicit contract at
+     * the boundary. The frontend's own DTO validates the same way, and the two agreeing
+     * means a value neither side can name is reported as "not answered" rather than
+     * travelling as a string the wizard would silently treat as no flow at all.
+     */
+    kind: ASSESSMENT_KINDS.includes(assessment.kind) ? assessment.kind : null,
     status: assessment.status,
     archivedAt: toServerTimeIso(assessment.archivedAt ?? null),
     createdAt: toServerTimeIso(assessment.createdAt ?? null),
