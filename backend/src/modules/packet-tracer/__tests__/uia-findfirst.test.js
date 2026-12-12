@@ -68,7 +68,29 @@ if (isWindows) {
   };
 }
 
-describe.skipIf(!isWindows)('UIA FindFirst resilience', () => {
+/*
+ * This whole file is Windows-only, and `vitest.config.js` excludes it — by **platform**, not by
+ * an environment variable — when the host is not Windows.
+ *
+ * Excluding the file is the only guard that works. Measured on vitest 4.1.8, not assumed:
+ *
+ * - `describe.skipIf(!isWindows)` collects the suite and reports it **skipped**. These ten, plus
+ *   one in `adapter-dispatch.test.js`, are what failed the `backend-redis` zero-skip gate on
+ *   2026-12-10 with `2865 passed | 11 skipped` — a red job whose tests had all passed, blaming a
+ *   Redis service that was healthy.
+ * - `describe.runIf(isWindows)` is the same mechanism: Vitest implements `runIf` as
+ *   `skipIf(!condition)`. A probe holding `describe.runIf(false)(…)` reported
+ *   `numPendingTests = 4`, every assertion at `status: "skipped"`.
+ * - Registering nothing off Windows also fails, differently: the file then collects **zero**
+ *   tests, which Vitest reports as `failed` with exit 1.
+ *
+ * So the file leaves the collection instead, and that lives in the config where a reader of the
+ * test runner will find it. `src/__tests__/platform-gated-tests.test.js` keeps the list honest.
+ *
+ * If this file is ever loaded off Windows anyway — the exclusion removed by mistake — the tests
+ * below fail loudly rather than reporting a skip, which is the failure worth having.
+ */
+describe('UIA FindFirst resilience', () => {
   it('ran the harness against the shipped script', () => {
     expect(result.harnessFailed).toBeUndefined();
     expect(result.parseErrors).toBeUndefined();

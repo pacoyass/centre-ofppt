@@ -27,6 +27,34 @@ const RACE_INTEGRATION_SUITES = [
   'src/modules/packet-tracer/__tests__/packet-tracer-lock.integration.test.js',
 ];
 
+/**
+ * Test files whose whole suite needs a Windows-only harness.
+ *
+ * Excluded — not skipped — when the host is not Windows. Both obvious guards are wrong, and
+ * both were measured rather than assumed:
+ *
+ * - `describe.skipIf(!isWindows)` collects the suite and reports it **skipped**. Ten of these,
+ *   plus one in `adapter-dispatch.test.js`, are what failed the `backend-redis` zero-skip gate
+ *   on 2026-12-10 with `2865 passed | 11 skipped` — a red job whose tests had all passed, and
+ *   a message blaming Redis, which was healthy.
+ * - `describe.runIf(isWindows)` is the same thing: Vitest implements `runIf` as
+ *   `skipIf(!condition)`. A probe holding `describe.runIf(false)(…)` reported
+ *   `numPendingTests = 4`, every assertion at `status: "skipped"`.
+ *
+ * Registering nothing inside the file does not work either: a file that collects **zero** tests
+ * is reported as `failed` and exits 1, so the job would break one step earlier. The file itself
+ * has to leave the collection.
+ *
+ * `adapter-dispatch.test.js` is deliberately **not** here: one test of its 78 is Windows-only
+ * and the other 77 run everywhere, so it registers that one conditionally instead
+ * (`itOnWindows`) — a file with *some* collected tests is unaffected by the zero-test rule.
+ * `src/__tests__/platform-gated-tests.test.js` fails if a platform-gated `skipIf`/`runIf`/`todo`
+ * reappears.
+ */
+const WINDOWS_ONLY_SUITES = [
+  'src/modules/packet-tracer/__tests__/uia-findfirst.test.js',
+];
+
 export default defineConfig({
   test: {
     globals: true,
@@ -49,6 +77,10 @@ export default defineConfig({
      * Excluding a file is preferred over loosening that assertion, which is what keeps
      * "nothing skipped" true rather than merely unreported.
      *
+     * The Windows-only suite is excluded by **platform**, with no environment variable: it is
+     * not a CI arrangement but a fact about the host, and a developer on Windows wants it
+     * collected without setting anything.
+     *
      * `configDefaults.exclude` is spread first on purpose: a bare `exclude` would
      * REPLACE Vitest's defaults and send the runner scanning `node_modules`.
      *
@@ -63,6 +95,11 @@ export default defineConfig({
       ...(process.env.VITEST_EXCLUDE_RACE_DB === '1'
         ? RACE_INTEGRATION_SUITES
         : []),
+      // By platform, not by environment variable: a Windows-only harness is a fact about the
+      // host. Excluding the file is what keeps its suite out of the skip count; registering
+      // nothing inside it would instead leave the file with zero tests, which Vitest reports
+      // as `failed`.
+      ...(process.platform === 'win32' ? [] : WINDOWS_ONLY_SUITES),
     ],
     fileParallelism: false,
     hookTimeout: 30000,
