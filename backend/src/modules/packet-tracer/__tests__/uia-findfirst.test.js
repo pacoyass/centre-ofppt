@@ -63,16 +63,26 @@ if (isWindows) {
     harnessFailed: `${error.message} :: ${String(error.stderr ?? '').slice(0, 500)}`,
   }));
 } else {
-  result = {
-    skipped: 'powershell.exe is required and this host is not Windows',
-  };
+  /*
+   * Unreachable while `vitest.config.js` lists this file in `WINDOWS_ONLY_SUITES` — it is never
+   * collected off Windows.
+   *
+   * It throws rather than returning a stub because a stub made the assertions below pass
+   * vacuously: `expect(result.harnessFailed).toBeUndefined()` is true for an object that never
+   * ran anything, so a mistaken off-Windows load would have failed late, at
+   * `result.functionsFound`, for a reason unrelated to the real problem.
+   */
+  throw new Error(
+    'uia-findfirst.test.js needs powershell.exe and must not be collected off Windows; ' +
+      'vitest.config.js excludes it through WINDOWS_ONLY_SUITES.',
+  );
 }
 
 /*
  * This whole file is Windows-only, and `vitest.config.js` excludes it — by **platform**, not by
  * an environment variable — when the host is not Windows.
  *
- * Excluding the file is the only guard that works. Measured on vitest 4.1.8, not assumed:
+ * Excluding the file is the only guard that works. Measured on the installed vitest 4.1.11, not assumed:
  *
  * - `describe.skipIf(!isWindows)` collects the suite and reports it **skipped**. These ten, plus
  *   one in `adapter-dispatch.test.js`, are what failed the `backend-redis` zero-skip gate on

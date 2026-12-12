@@ -29,7 +29,7 @@ import { describe, expect, it } from 'vitest';
  *
  * - `skipIf(condition)` — collects the test and marks it skipped when the condition holds.
  * - `runIf(condition)` — marked in the docs as "run only if", but implemented in Vitest as
- *   `skipIf(!condition)`, so it behaves identically. Measured, not assumed: on vitest 4.1.8 a
+ *   `skipIf(!condition)`, so it behaves identically. Measured, not assumed: on the installed vitest 4.1.11 a
  *   probe file holding `describe.runIf(false)(…)` and `it.runIf(false)(…)` reported
  *   `numPendingTests = 4`, each assertion at `status: "skipped"`.
  *
@@ -82,32 +82,43 @@ describe('a test that cannot run on this host is not reported as skipped', () =>
     .filter(
       ({ source }) =>
         /process\.platform/.test(source) &&
-        /(describe|it|test)\.(skip|skipIf|runIf|todo)\s*\(/.test(source),
+        // Chained forms count too: `it.concurrent.skipIf(…)` registers just as well.
+        /(describe|it|test)(\.[a-z]+)*\.(skip|skipIf|runIf|todo)\s*\(/.test(
+          source,
+        ),
     )
     .map(({ file }) => file);
 
   it('gates no test on the host platform with skipIf, runIf or todo', () => {
     /*
-     * Register the test only on the host that can run it, and register nothing elsewhere:
+     * The remedy depends on how much of the file is host-specific. Get this wrong and the
+     * "fix" fails in a new way, so both cases are spelled out.
      *
-     *   describe.skipIf(!isWindows)(…)      // ← counted as skipped off Windows
-     *   describe.runIf(isWindows)(…)        // ← identical, it is skipIf(!condition)
-     *   if (isWindows) describe(…);         // ← correct: absent from the report
+     * **A test inside a file that still has other tests.** Register it conditionally:
      *
-     * A named helper reads better where the block is long:
+     *   const itOnWindows = process.platform === 'win32' ? it : () => {};
+     *   itOnWindows('…', () => { … });
      *
-     *   const describeOnWindows = isWindows ? describe : () => {};
-     *   describeOnWindows('…', () => { … });
+     * This is what `adapter-dispatch.test.js` does — one of its 78 tests needs PowerShell and
+     * the other 77 run everywhere.
      *
-     * If a genuinely pending platform test is ever wanted, say so in this file's header and
-     * scope the exception here rather than relaxing the CI gate.
+     * **A file whose whole suite is host-specific.** Do **not** register conditionally: the
+     * file would then collect zero tests, and the runner fails it with
+     * `No test suite found in file …`, turning every job red one step earlier. Add the file to
+     * `WINDOWS_ONLY_SUITES` in `vitest.config.js` instead — that is what
+     * `uia-findfirst.test.js` does, and why that list exists.
+     *
+     * Neither `skipIf` nor `runIf` is acceptable anywhere: `runIf(c)` is `skipIf(!c)`.
      */
     expect(
       offenders,
       `These files gate a test on the host platform with skipIf/runIf/todo, so the test is ` +
         `counted as skipped on every other platform and the backend-redis zero-skip gate fails ` +
         `with the tests themselves passing:\n  ${offenders.join('\n  ')}\n` +
-        `Register the test conditionally instead — see this file's header.`,
+        `If only part of the file is host-specific, register that test conditionally ` +
+        `(itOnWindows). If the whole file is, add it to WINDOWS_ONLY_SUITES in vitest.config.js ` +
+        `— registering conditionally there would leave the file with zero tests, which the ` +
+        `runner reports as failed. See this file's header.`,
     ).toEqual([]);
   });
 
@@ -151,6 +162,20 @@ describe('a test that cannot run on this host is not reported as skipped', () =>
 
     for (const file of listed) {
       expect(fs.existsSync(path.join(SRC, '..', file)), file).toBe(true);
+
+      // And it really is host-gated: adding a portable file to this list would silently remove
+      // its tests from every non-Windows run, and a green rail would be the last thing anyone
+      // looked at.
+      expect(code(file.replace(/^src\//, '')), file).toMatch(
+        /process\.platform/,
+      );
     }
+
+    // The exclusion must be live, in the shape it is written. Commenting the list out, or
+    // inverting the ternary, switches the fix off while leaving this file green.
+    expect(config).not.toMatch(/\/\/\s*const WINDOWS_ONLY_SUITES/);
+    expect(config).toMatch(
+      /process\.platform === 'win32' \? \[\] : WINDOWS_ONLY_SUITES/,
+    );
   });
 });
