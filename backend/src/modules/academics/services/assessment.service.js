@@ -210,8 +210,9 @@ async function assertNoPacketTracerTemplate(tx, versionId) {
   // `SELECT … FOR UPDATE` is what `lockAttempt` in `appeals.service.js` and the same
   // statement in `grading.service.js` use, for the same reason: the row is read under the
   // lock rather than before it, so a template written by a transaction that is already in
-  // flight is waited for and then seen, instead of being missed. See the note on
-  // `updateAssessment` for the window this does not close.
+  // flight is waited for and then seen, instead of being missed. `updateSetting` takes the
+  // same lock on the same row before it reads the kind and before it writes the template,
+  // so the two sides serialise and neither depends on the other's timing.
   const rows = await tx.$queryRaw`
     SELECT "packetTracerTemplateId" AS template_id
     FROM assessment_versions
