@@ -37,6 +37,20 @@ In Redis mode **nothing may skip** — CI enforces this with `scripts/assert-red
 
 So the file executes in **exactly one job**, against a database created for that job alone, and `A1H_DISPOSABLE_DB` is assigned **once in the whole repository** — never in a `.env`, a shell profile, or a package script. The guard itself is unchanged: `a1h-role-seed.test.js:481` still skips without the flag, and the flag is still what makes the destructive case runnable.
 
+**The two row-lock integration suites have their own job too (Slice 17).** `assessment-kind-race.integration.test.js` and `packet-tracer-lock.integration.test.js` need a PostgreSQL database of their own: they take real `SELECT … FOR UPDATE` locks and write fixtures, so they cannot share the Redis-mode job's database. Before this split they were gated only by `describe.skipIf(!dbUp)` — a "can I connect?" probe. On a developer machine `DATABASE_URL` comes from `.env`, the probe passed, and they ran **against the project's own database**; in CI the same probe left them **skipped**, which the runner reports as green.
+
+`scripts/lib/race-database.js` is the gate the suites and the seed share. It accepts exactly one name shape, `topos_race_<8 hex>`, refuses `ofppt-issam` by name in both modes, and re-checks the connection's own `current_database()` before any fixture is written — a connection string is a claim, and the server is the authority. `TOPOS_RACE_DB_REQUIRED=1` turns "skip" into "fail at import", which is what makes the job below a gate rather than a formality:
+
+| CI job | Database | Redis | `TOPOS_RACE_DB_REQUIRED` | `VITEST_EXCLUDE_RACE_DB` |
+|---|---|---|---|---|
+| `backend` (memory mode) | its own service, `express-app` | none | not set | set |
+| `backend-redis` (full suite + zero-skip assertion) | its own service, `topos_ci_disposable` | `6399:6379` | not set | set |
+| `race-integration` (**only** runner of the two suites) | its own service, `topos_race_c0de0001` | `6399:6379` | **set** | not set |
+
+`backend-redis` **excludes** the two files rather than tolerating their skip, because `scripts/assert-redis-tests-ran.mjs` fails on any skip at all. Weakening that assertion to accommodate them would have traded a real gate for a green tick; excluding a file the other job runs is the trade that keeps both. `backend` excludes them as well, though nothing asserts skips in memory mode.
+
+The job seeds exactly one `users` row — `scripts/seed-race-fixture.mjs`, idempotent through `ON CONFLICT (email) DO NOTHING` — because the lock suite takes `FOR UPDATE` on an existing row and fails outright on an empty table. **Nothing is torn down:** the database is the unit of cleanup and CI drops the whole service with the runner, so a fixture the seed created cannot outlive the job, and no deletion predicate exists to get wrong.
+
 **Owner decision — 2026-12-05: the destructive suite runs on every CI run, and only inside that dedicated job.** The owner approved `A1H_DISPOSABLE_DB=1` for every CI execution of `a1h-role-seed`, which provisions its own PostgreSQL service (`topos_ci_a1h`) per run. The practical consequences, as committed:
 
 - The `a1h-role-seed` job carries **no `if:` condition**, so it runs on the workflow's ordinary triggers — `push` and `pull_request` targeting `main` — alongside the other jobs, not only on a manual dispatch.
@@ -47,22 +61,25 @@ So the file executes in **exactly one job**, against a database created for that
 
 | Environment | Skips | Which ones |
 |---|---|---|
-| Linux CI, `backend-redis` | **0 expected** | `docker-entrypoint.test.js` runs (`sh` present), and the only flag-gated test is excluded with the file |
+| Linux CI, `backend-redis` | **0 expected** | `docker-entrypoint.test.js` runs (`sh` present), the flag-gated test is excluded with the file, and the two `topos_race_` suites are excluded the same way |
 | Linux CI, `a1h-role-seed` | **0 expected** | fresh database makes `mayCreateAccount` true; the flag is set |
+| Linux CI, `race-integration` | **0 expected** | `TOPOS_RACE_DB_REQUIRED=1` with a matching database, so the suites run rather than skip |
 | Windows local, Redis mode | **4** | 3 × `docker-entrypoint.test.js` — `describe.skipIf(!shAvailable)` probes `spawnSync('sh', ['-c','true'])` and there is no POSIX `sh` on Windows; 1 × `a1h-role-seed.test.js:481` — needs `A1H_DISPOSABLE_DB=1` |
 | Windows local + disposable DB (+ the flag, on a throwaway instance only) | **3** (the `sh` ones only) | documented in `docs/architecture/phase_0_baseline_2026-12-01.md` §13.1 |
 
-ⓘ **What changed and why it is now consistent:** before the split, `backend-redis` could never satisfy its own assertion — the flag it needed was set nowhere, and setting it there would have pointed a destructive test at the database the rest of the suite shares. Excluding the file from that suite removes the last unavoidable skip on Linux (the three `docker-entrypoint` tests already run there), so the assertion can pass **without** ever arming a destructive test next to other suites. **This is CI reasoning, not CI evidence:** GitHub Actions has never been executed from this checkout, so the zero-skip result is an expectation to be confirmed by a real run, not a measured result. Windows-local evidence is the earlier `2279 tests, 2275 passed, 0 failed, 4 pending` with 30 redis-named tests passing.
+ⓘ **What changed and why it is now consistent:** before the split, `backend-redis` could never satisfy its own assertion — the flag it needed was set nowhere, and setting it there would have pointed a destructive test at the database the rest of the suite shares. Excluding the file from that suite removes the last unavoidable skip on Linux (the three `docker-entrypoint` tests already run there), so the assertion can pass **without** ever arming a destructive test next to other suites. The two `topos_race_` suites follow the same rule for the same reason: they skip without a race database, so `backend-redis` excludes them and `race-integration` runs them. **This is CI reasoning, not CI evidence:** GitHub Actions has never been executed from this checkout, so the zero-skip result is an expectation to be confirmed by a real run, not a measured result. Windows-local evidence is the earlier `2279 tests, 2275 passed, 0 failed, 4 pending` with 30 redis-named tests passing.
+
+ⓘ **`race-integration` is new and has never run.** Everything below it — the job definition, the database name, the seed, the two suites under `TOPOS_RACE_DB_REQUIRED=1` — is verified only by static assertions (`src/__tests__/ci-race-provisioning.test.js`, `src/__tests__/seed-race-fixture.test.js`) and by reproducing the gate's decision locally. Whether GitHub Actions executes the job successfully is **unmeasured**, and the honest status is "expected to work", not "works".
 
 ⓘ **Two hazards this split does not remove, worth knowing:** `a1h-role-seed.test.js` does `import 'dotenv/config'`, so running it with `DATABASE_URL` unset would let `backend/.env` supply the **development** database — the `DISPOSABLE_DB` guard is what keeps its destructive case from firing there, and that guard must never be relaxed. And `fileParallelism: false` in `vitest.config.js` means suites already run one file at a time; the isolation here is about a destructive test not sharing database state with unrelated suites, not about removing a race.
 
-ⓘ **Redis-mode prerequisite, worth repeating:** `npm test` is **not** database-free. `describe.skipIf(!dbUp)` blocks (`a1c-academic-permissions`, `c10-session-bound-auth`, `multi-role-db`, `a1h-role-seed`) become active as soon as `DATABASE_URL` is reachable and will write to it — so point them at a **disposable** PostgreSQL, never the development or production database. The same applies to the E2E suite below.
+ⓘ **Redis-mode prerequisite, worth repeating:** `npm test` is **not** database-free. `describe.skipIf(!dbUp)` blocks (`a1c-academic-permissions`, `c10-session-bound-auth`, `multi-role-db`, `a1h-role-seed`) become active as soon as `DATABASE_URL` is reachable and will write to it — so point them at a **disposable** PostgreSQL, never the development or production database. The same applies to the E2E suite below. The two `topos_race_` suites are the exception in the other direction: they refuse any database that is not named `topos_race_<8 hex>`, so they cannot be pointed at a development database by accident.
 
 ### E2E (Playwright)
 
 `e2e/journeys/` contains **8** journeys (`01-signup-verify-login` … `08-role-consoles`), plus helpers that fetch fixture tokens from the dev-only test routes (`/api/auth/test/*`, which need `NODE_ENV` non-production **and** `ENABLE_TEST_ROUTES=true`). Run them with `npm run test:e2e`.
 
-**They are still not wired into CI.** `.github/workflows/ci.yml` has `backend`, `backend-redis`, `migration-image` and `frontend` jobs and **no Playwright job**, so the journeys remain a manual harness rather than a release gate.
+**They are still not wired into CI.** `.github/workflows/ci.yml` has `backend`, `backend-redis`, `a1h-role-seed`, `race-integration`, `migration-image` and `frontend` jobs and **no Playwright job**, so the journeys remain a manual harness rather than a release gate.
 
 **Target the isolated stack, not the dev stack.** Origins come from two variables and deliberately default to the disposable loopback ports:
 

@@ -107,6 +107,9 @@ const SUPPORTED_MAX_ATTEMPTS = 1;
 const ASSESSMENT_SELECT = {
   id: true,
   type: true,
+  /// Read so the update can answer "already set" without a second query, and so the
+  /// serializer can tell a legacy row from an answered one.
+  kind: true,
   status: true,
   archivedAt: true,
   createdAt: true,
@@ -176,6 +179,54 @@ async function loadOwned(teacherId, assessmentId, client = prisma) {
 
 /** The current version of a row shaped by `ASSESSMENT_SELECT`. */
 const currentVersion = (assessment) => assessment.versions?.[0] ?? null;
+
+/**
+ * Refuses a switch to theoretical while the draft version still holds a Packet Tracer
+ * template.
+ *
+ * ## The state this prevents
+ *
+ * A legacy assessment is written with `kind = NULL`, and while that is true it may
+ * legitimately be given a template — the Packet Tracer guard reads `NULL` as "not answered"
+ * and lets it through. Its teacher then answers the kind question. Answering it
+ * "THEORETICAL" would leave an assessment that is theoretical and carries a Packet Tracer
+ * configuration, which is exactly what the guards on the question and Packet Tracer paths
+ * exist to keep apart. Neither of those can see it: the state is created by the answer
+ * itself.
+ *
+ * ## Why the value is read from the row
+ *
+ * The template is read from `assessment_versions`, never from `data`. The update schema does
+ * not carry `packetTracerTemplateId` at all, so a client could not supply one — and trusting
+ * a body here would let a request that mentions no template look like an assessment that has
+ * none.
+ *
+ * @param {object} tx the transaction client
+ * @param {string} versionId the draft version whose template must be absent
+ * @returns {Promise<void>}
+ * @throws {ConflictError} with `ASSESSMENT_KIND_MISMATCH`
+ */
+async function assertNoPacketTracerTemplate(tx, versionId) {
+  // `SELECT … FOR UPDATE` is what `lockAttempt` in `appeals.service.js` and the same
+  // statement in `grading.service.js` use, for the same reason: the row is read under the
+  // lock rather than before it, so a template written by a transaction that is already in
+  // flight is waited for and then seen, instead of being missed. `updateSetting` takes the
+  // same lock on the same row before it reads the kind and before it writes the template,
+  // so the two sides serialise and neither depends on the other's timing.
+  const rows = await tx.$queryRaw`
+    SELECT "packetTracerTemplateId" AS template_id
+    FROM assessment_versions
+    WHERE id = ${versionId}
+    FOR UPDATE
+  `;
+
+  if (rows?.[0]?.template_id != null) {
+    throw new ConflictError(
+      'This assessment has a Packet Tracer template, so it cannot become theoretical',
+      'ASSESSMENT_KIND_MISMATCH',
+    );
+  }
+}
 
 /**
  * Verifies every class belongs to the acting teacher.
@@ -467,7 +518,13 @@ export class AssessmentService {
 
     const created = await prisma.$transaction(async (tx) => {
       const assessment = await tx.assessment.create({
-        data: { teacherId: actingTeacherId, type: data.type },
+        data: {
+          teacherId: actingTeacherId,
+          type: data.type,
+          // Chosen up front and never changed afterwards: it decides which steps the
+          // wizard shows, and the two kinds hold records the other forbids.
+          kind: data.kind,
+        },
         select: { id: true },
       });
 
@@ -514,6 +571,7 @@ export class AssessmentService {
       details: {
         assessmentId: created.id,
         type: data.type,
+        kind: data.kind,
         classGroupCount: classGroupIds.length,
       },
     });
@@ -580,9 +638,78 @@ export class AssessmentService {
       if (data[field] !== undefined) patch[field] = data[field];
     }
 
-    await prisma.assessmentVersion.update({
-      where: { id: version.id },
-      data: patch,
+    /*
+     * Both writes in one transaction, and the kind is the guard inside it.
+     *
+     * The version patch and the kind answer are one edit from the teacher's side, so a
+     * failure between them would leave a save that half happened. The kind is also a
+     * compare-and-swap: `kind: null` in the predicate is the same value the read matched
+     * on, and `updateMany` reports whether it matched. Two answers arriving together
+     * therefore produce one winner and one `0` — rather than the second overwriting the
+     * first while both report success — and an already-answered assessment is refused
+     * with a conflict that rolls the version patch back with it.
+     *
+     * A second answer is refused rather than ignored: silently keeping the first would let
+     * a teacher believe a conversion happened, and performing one would have to decide what
+     * becomes of the records the new kind forbids — questions on one side, a Packet Tracer
+     * configuration on the other.
+     *
+     * ## Order inside the transaction, and why the checks come before the patch
+     *
+     * Both kind checks run before the version patch, so a refused answer issues no write at
+     * all rather than issuing one and rolling it back. Immutability is checked first because
+     * "already answered" is a property of the assessment and is independent of what its
+     * version holds — an assessment that already has a kind must answer `IMMUTABLE` whether
+     * or not a template is present.
+     *
+     * ## Race safety
+     *
+     * **Closed on both sides.** `packetTracerTemplateId` is written by exactly one statement in
+     * this codebase — `PacketTracerService.updateSetting` — and never by `updateAssessment`,
+     * whose patch is built from an explicit allow-list that does not include it. So no
+     * concurrent call to *this* method can change the value this check reads, and the
+     * compare-and-swap already guarantees only one kind answer wins.
+     *
+     * Both writers take the same lock, and take it first: `updateSetting` issues
+     * `SELECT … FOR UPDATE` on this `assessment_versions` row before it reads the kind and
+     * before it writes the template, exactly as this method does before its own check. A
+     * template write that is still uncommitted when the lock is taken is therefore waited for
+     * and then seen, and the interleaving that would store a template against an assessment
+     * turned theoretical mid-flight has no window to occur in. Neither side depends on the
+     * other's timing.
+     */
+    await prisma.$transaction(async (tx) => {
+      if (data.kind !== undefined) {
+        if (assessment.kind !== null) {
+          throw new ConflictError(
+            'This assessment already has a type, and it cannot be changed',
+            'ASSESSMENT_KIND_IMMUTABLE',
+          );
+        }
+
+        if (data.kind === 'THEORETICAL') {
+          await assertNoPacketTracerTemplate(tx, version.id);
+        }
+      }
+
+      await tx.assessmentVersion.update({
+        where: { id: version.id },
+        data: patch,
+      });
+
+      if (data.kind === undefined) return;
+
+      const { count } = await tx.assessment.updateMany({
+        where: { id: assessmentId, teacherId: actingTeacherId, kind: null },
+        data: { kind: data.kind },
+      });
+
+      if (count !== 1) {
+        throw new ConflictError(
+          'This assessment already has a type, and it cannot be changed',
+          'ASSESSMENT_KIND_IMMUTABLE',
+        );
+      }
     });
 
     await AuditService.log({
@@ -743,8 +870,10 @@ export class AssessmentService {
    * `POST /api/assessments/:assessmentId/archive` — archive any assessment.
    *
    * Archiving keeps the record and its results readable (BR-1.8 / BR-1.6): an
-   * assessment is never deleted, because attempts, results and grade history
-   * all reference it.
+   * assessment that a student has sat is never deleted, because attempts,
+   * results and grade history all reference it. `deleteAssessment` narrows that
+   * rule rather than replacing it — it removes only assessments with none of
+   * those records.
    *
    * @param {object} params
    * @param {string} params.teacherId
@@ -823,6 +952,119 @@ export class AssessmentService {
     });
 
     return loadOwned(actingTeacherId, assessmentId);
+  }
+
+  /**
+   * `DELETE /api/assessments/:assessmentId` — remove an assessment no student
+   * has ever touched.
+   *
+   * ## Why this exists beside `archiveAssessment`
+   *
+   * Archiving is the normal end for an assessment: it keeps the record and its
+   * results readable, and a teacher creates drafts by mistake — a duplicate, a
+   * title typed against the wrong class — that archive cannot remove either.
+   * This removes exactly those and refuses everything else.
+   *
+   * ## The rule is the database's own, and this method only reports it
+   *
+   * `Attempt`, `AttemptResult` and `GradeHistory` are `Restrict` into the
+   * version, so an assessment a student has sat cannot be removed by any code
+   * path. The counts below do not enforce that; they exist so the refusal is a
+   * structured `409` naming the reason, instead of a foreign-key violation
+   * surfacing as a `500`.
+   *
+   * ## Every version, not the current one
+   *
+   * `loadOwned` reads `ASSESSMENT_SELECT`, which takes **one** version — the
+   * latest. A published-then-republished assessment has more, and the
+   * assessment row cannot go while any of them still points at it
+   * (`AssessmentVersion.assessmentId` is `Restrict`). The full list is therefore
+   * read here, and deleting only the latest would have left the transaction
+   * failing on a row nobody was looking at.
+   *
+   * ## What is deliberately not deleted
+   *
+   * Nothing on disk. `PacketTracerArtifact.storageKey` is content-addressed by
+   * SHA-256, so one `.pka` can be referenced by several versions and by the
+   * template it was built from; removing a file because one assessment stopped
+   * referencing it would break the others. The rows go, the store is untouched.
+   *
+   * Children whose foreign key is `Restrict` are removed before the version —
+   * `PacketTracerViewer` and `PacketTracerArtifact` — and everything else
+   * cascades from it: questions, their options, accepted answers, class
+   * assignments and test runs.
+   *
+   * @param {object} params
+   * @param {string} params.teacherId
+   * @param {string} params.assessmentId
+   * @param {{ipAddress?: string, userAgent?: string}} [params.actor]
+   * @returns {Promise<{id: string, title: string, versionsRemoved: number}>}
+   * @throws {NotFoundError} when the assessment is missing or another teacher's
+   * @throws {ConflictError} when a student has attempted it
+   */
+  static async deleteAssessment({ teacherId, assessmentId, actor } = {}) {
+    const actingTeacherId = assertActingTeacher(teacherId);
+
+    // Answers `404` for another teacher's row, exactly as every other write does.
+    const assessment = await loadOwned(actingTeacherId, assessmentId);
+
+    const versions = await prisma.assessmentVersion.findMany({
+      where: { assessmentId },
+      select: { id: true },
+    });
+    const versionIds = versions.map((version) => version.id);
+
+    const [attempts, results, gradeHistory] = await Promise.all([
+      prisma.attempt.count({
+        where: { assessmentVersionId: { in: versionIds } },
+      }),
+      prisma.attemptResult.count({
+        where: { assessmentVersionId: { in: versionIds } },
+      }),
+      prisma.gradeHistory.count({
+        where: { assessmentVersionId: { in: versionIds } },
+      }),
+    ]);
+
+    if (attempts + results + gradeHistory > 0) {
+      throw new ConflictError(
+        'This assessment has student attempts or results, so it cannot be deleted. Archive it instead.',
+        'ASSESSMENT_HAS_HISTORY',
+      );
+    }
+
+    const title = currentVersion(assessment)?.title ?? '';
+
+    // One transaction: a version removed without its assessment, or the reverse,
+    // is a row nobody can reach and nobody can fix.
+    await prisma.$transaction(async (tx) => {
+      if (versionIds.length > 0) {
+        await tx.packetTracerViewer.deleteMany({
+          where: { versionId: { in: versionIds } },
+        });
+        await tx.packetTracerArtifact.deleteMany({
+          where: { versionId: { in: versionIds } },
+        });
+        await tx.assessmentVersion.deleteMany({
+          where: { id: { in: versionIds } },
+        });
+      }
+
+      await tx.assessment.delete({ where: { id: assessmentId } });
+    });
+
+    // After the commit, never inside it: an entry recording a deletion that then
+    // rolled back would be the audit trail lying about the one thing it exists for.
+    // The title is recorded because the row that held it is gone.
+    await AuditService.log({
+      userId: actingTeacherId,
+      action: AuditAction.ASSESSMENT_DELETED,
+      ipAddress: actor?.ipAddress,
+      userAgent: actor?.userAgent,
+      details: { assessmentId, title, versionsRemoved: versionIds.length },
+    });
+
+    return { id: assessmentId, title, versionsRemoved: versionIds.length };
   }
 
   /**

@@ -17,6 +17,16 @@ import { createValidationError } from '../../../core/middlewares/validate.middle
  */
 
 export const ASSESSMENT_TYPES = ['EXERCISE', 'EXAM'];
+
+/**
+ * Theoretical or practical — a different axis from {@link ASSESSMENT_TYPES}.
+ *
+ * `ASSESSMENT_TYPES` says how much an assessment counts for and is read by the dashboard
+ * and the student lists; this says what kind of work it asks for and decides which wizard
+ * steps exist. Kept as a separate list rather than folded into the other enum, which would
+ * change the meaning of a column three features already depend on.
+ */
+export const ASSESSMENT_KINDS = ['THEORETICAL', 'PRACTICAL'];
 export const ASSESSMENT_STATUSES = ['DRAFT', 'PUBLISHED', 'ARCHIVED'];
 export const ASSESSMENT_STATUS_FILTERS = [...ASSESSMENT_STATUSES, 'ALL'];
 
@@ -62,6 +72,15 @@ const instant = z
 export const createAssessmentSchema = z.object({
   body: z.strictObject({
     type: z.enum(ASSESSMENT_TYPES),
+    /**
+     * Theoretical or practical, chosen before anything else is entered.
+     *
+     * Required at creation and not derivable afterwards: it decides which steps the
+     * wizard shows, and the two kinds hold records the other forbids — questions versus
+     * a Packet Tracer configuration. A default would silently put every assessment into
+     * one of them.
+     */
+    kind: z.enum(ASSESSMENT_KINDS),
     title,
     description: longText.optional(),
     instructions: longText.optional(),
@@ -100,6 +119,15 @@ export const updateAssessmentSchema = z.object({
   params: z.object({ assessmentId: z.string().min(1).max(64) }),
   body: z
     .strictObject({
+      /**
+       * Settable **once**, on an assessment whose kind is still `null`.
+       *
+       * Every row written before the column existed is `null`, and the teacher has to be
+       * able to say which kind those are rather than have one guessed for them. The
+       * service refuses a second change, so this is not a way to convert an assessment
+       * after the fact — only to answer a question that was never asked.
+       */
+      kind: z.enum(ASSESSMENT_KINDS).optional(),
       title: title.optional(),
       description: longText.optional(),
       instructions: longText.optional(),

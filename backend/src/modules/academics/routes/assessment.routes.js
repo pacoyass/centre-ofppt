@@ -114,6 +114,26 @@ router.post(
 );
 
 /**
+ * Permanent removal, and the only destructive verb on this resource.
+ *
+ * `writeChain` rather than a new grant: the permission model has
+ * `assessments:read` and `assessments:write` and nothing narrower, and adding a
+ * third would widen the catalogue for one operation. Ownership is enforced in
+ * the service — another teacher's assessment answers the same `404` a missing
+ * one does — so the route does not need to know who owns what.
+ *
+ * The service refuses with `409 ASSESSMENT_HAS_HISTORY` when a student has
+ * attempted any version. That check is a report of what the foreign keys already
+ * enforce, not a substitute for them.
+ */
+router.delete(
+  '/:assessmentId',
+  writeChain,
+  validate(assessmentParamsSchema),
+  AssessmentController.deleteAssessment,
+);
+
+/**
  * Results review and publication — `api_contracts.md` § 7.
  *
  * Both reads are `assessments:read` (reviewing is part of reading an

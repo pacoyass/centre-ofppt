@@ -2,6 +2,14 @@
 
 **Document status:** Phase 0 design deliverable, reconciled by Phase 0.2.4. **No endpoint below exists yet** — these are proposed contracts for Phases 2–7.
 
+> **Revision 0.2.3.18 (2026-12-12) — three assessment behaviours documented; the rest of § 5 is still proposed.** This entry supersedes the document-status banner **for three behaviours only** — `POST`'s required `kind`, the one-time `kind` assignment on `PATCH`, and the new `DELETE`. **It does not claim § 5 as a whole is implemented:** `PUT /api/assessments/:assessmentId/draft` and `POST /api/assessments/:assessmentId/draft` remain proposals with no route behind them, and are marked as such below. Everything else in § 5 keeps its Phase 0 status.
+>
+> 1. **`POST /api/assessments` requires `kind`.** `THEORETICAL` or `PRACTICAL` — a second axis, separate from the pre-existing `type` (`EXERCISE` | `EXAM`). This is a **breaking change** for any caller still posting the older body; the request schema is a `strictObject`, so the field is required and unknown fields are refused.
+> 2. **`PATCH /api/assessments/:assessmentId` accepts `kind` once.** Every row written before the column existed carries `NULL`, and the teacher answers for those rows exactly once — **while the assessment is still a `DRAFT`**. A published or archived legacy row cannot be answered through this endpoint and stays `NULL`. The endpoint had **no section in this document at all** before this revision.
+> 3. **`DELETE /api/assessments/:assessmentId` is new.** It removes an assessment only when no student has attempted any of its versions, answers `409 ASSESSMENT_HAS_HISTORY` otherwise, and deliberately leaves content-addressed Packet Tracer artifact files in place.
+>
+> Codes added: `ASSESSMENT_KIND_IMMUTABLE` and `ASSESSMENT_HAS_HISTORY` in § 1.4.5, and `ASSESSMENT_KIND_MISMATCH` in § 1.4.1 — the last one there because it is asserted end-to-end with its status and body code, which is that table's criterion. **The database column stays nullable** — that is for legacy rows; only the API requires the field on creation. Evidence: the route table, the Zod schemas, the controller, the service, the serializer and `src/modules/academics` (764 tests); **no database was contacted**.
+
 > **Revision 0.2.3.17 (2026-11-07) — Phase 3.5 service behaviours, and the `resolution` refusal message is now specified.** The last unspecified string is decided: an illegal or `PENDING` resolution is refused with **`400 VALIDATION_FAILED`** carrying a single `resolution` entry whose message is `This resolution is not allowed for this row.`. Also fixed for clients: staging never pre-fills a conflict row, so an email-conflict row is stored and served with `resolution: "PENDING"` while `SKIP` remains its only legal value; `rowNumber` is the source file's line number (a CSV header is line 1, so the first data row is 2); `invalidRows` counts the rows whose stored `validationErrors` is non-empty after validation and is recomputed on every correction, with `validRows = totalRows − invalidRows`; a PDF batch stages every row unmapped (fields `null`, `raw` holding the extracted cells) and therefore reports `validRows: 0` until the teacher corrects it; `UPDATE_EXISTING` records outcome `"UPDATED"`, which is neither `createdCount` nor `enrolledCount`; `failedCount` is derived from rows whose outcome is `"FAILED"`; and the batch summary carries `detectedColumns`, `previewTruncated` and the staging file name. Decisions: `phase_0_2_3_owner_decisions.md` § 25. No enum, code, counter or response field is added.
 
 > **Revision 0.2.3.16 (2026-11-07) — an email-conflict row carries no duplicate classification.** Such a row reports `duplicateKind: null` (not `"ALREADY_ENROLLED"`, not `"IN_FILE"`): no student-profile lookup and no in-file duplicate classification are performed for it, so no secondary in-file information is emitted either. Email ownership stays the decisive conflict and `SKIP` stays its only legal resolution, with no role or status disclosed, and the non-email student-number classification rules are unchanged (§ 4.1, `BR-3.16`). Only the exact `resolution` field-message string remains unspecified. Decision: `phase_0_2_3_owner_decisions.md` § 24. No response shape, code or counter changes.
@@ -148,6 +156,7 @@ Every handled API error is answered by the single `errorHandler` in `backend/src
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | `charset.unsupported`, `encoding.unsupported`, or a 415 without an explicit code | no | yes |
 | `RATE_LIMITED` | 429 | Any active limiter; `Retry-After` is always set | no | yes |
 | `INTERNAL_ERROR` | 500 | Unexpected error; masked to `"Internal Server Error"` under `NODE_ENV=production` | no | yes in production |
+| `ASSESSMENT_KIND_MISMATCH` | 409 | A record was offered to an assessment of the other kind — a Packet Tracer template set on a `THEORETICAL` assessment, `kind: "THEORETICAL"` on a version that already holds a template, or a question created on a `PRACTICAL` one. Removing a template or a question is **not** refused, only adding. Listed here because it is asserted end-to-end with its status and body code (`assessment-kind-routes.test.js`), which is this table's criterion. Added 2026-12-12 (§ 5) | no | yes |
 
 **Privacy invariant.** A foreign resource and an unknown resource must stay indistinguishable: both answer `NOT_FOUND` with the same message, and that decision belongs to the ownership middleware, never to the error layer. Asserted directly in `ownership-middleware.test.js` (a foreign body equals a missing body) and in the focused contract suite.
 
@@ -191,6 +200,17 @@ Implemented here and covered by the focused tests in § 1.4.1: the **default sta
 | `PDF_NOT_RELIABLY_PARSEABLE` (422) and every other § 1.2 code for endpoints that do not exist yet (`ASSESSMENT_NOT_AVAILABLE`, `NOT_ENROLLED`, `ALREADY_SUBMITTED`, `ATTEMPT_EXPIRED`, `QUESTION_NOT_IN_VERSION`, `ASSESSMENT_NOT_EDITABLE`, `PUBLISH_VALIDATION_FAILED`, `IMPORT_BATCH_EXPIRED`, `IMPORT_BATCH_CONFIRMED`, `APPEAL_WINDOW_CLOSED`, `APPEAL_ALREADY_OPEN`, `APPEAL_NOT_DECIDABLE`, `PRIVILEGED_EMAIL_CONFLICT`, `DUPLICATE_IN_FILE`, `ATTEMPT_FINALIZED`) | Not implemented — a code is not implemented because it is documented. `PRIVILEGED_EMAIL_CONFLICT` is the exception: it is **withdrawn** (never emitted), not merely unimplemented — see § 4.1 |
 
 **Known gaps recorded by this stage.** Three `UnauthorizedError` / `ForbiddenError` sites still omit an explicit code and therefore fall back to the status default (`UNAUTHORIZED` / `FORBIDDEN`) instead of a specific one: `authenticate()` in `backend/src/core/middlewares/auth.middleware.js` — "User account no longer exists", "Account is inactive", and "MFA Recovery Pending: Reconfiguration Required". Two limiters (`apiLimiter`, 5 000 requests; `globalApiLimiter`, 2 000 requests) are not exhausted behaviourally by the suite; their rejection path is covered by the shared responder plus source-level assertions.
+
+#### 1.4.5 Codes added 2026-12-12 — assessment kind and permanent deletion
+
+Authored with an explicit `code` — **not** inherited from a status default, and **not** predating Stage 2, which is why they are not in § 1.4.2. Exercised by the focused assessment suites; not asserted by the Stage 2 envelope test.
+
+| Code | HTTP | Meaning and when it is returned | `errors`? | Message safe to display? |
+| --- | --- | --- | --- | --- |
+| `ASSESSMENT_KIND_IMMUTABLE` | 409 | `PATCH /api/assessments/:assessmentId` answers `kind` on an assessment whose kind is already set. The kind is recorded exactly once, and the compare-and-swap against `kind IS NULL` is also what makes a second concurrent answer fail. | no | yes |
+| `ASSESSMENT_HAS_HISTORY` | 409 | `DELETE /api/assessments/:assessmentId` on an assessment that at least one student has attempted, or that carries results or grade history. The foreign keys refuse the removal anyway; this code exists so the refusal is a structured `409` in the normal case instead of a `500` from the key. Archive instead. | no | yes |
+
+`ASSESSMENT_KIND_MISMATCH` belongs to the same change but is recorded in § 1.4.1, because it is asserted end-to-end through the HTTP chain rather than only by a feature suite.
 
 ### 1.5 Request correlation and structured diagnostics (Stage 3, 2026-11-06)
 
@@ -770,12 +790,113 @@ Query: `type`, `status`, `search`, `classGroupId`, `page`, `limit`.
 ```
 
 ### POST `/api/assessments`
-Body: `{ "type": "EXERCISE" | "EXAM", "title": "…" }`. Creates the assessment + draft version 1. `201`. Type is immutable afterwards.
+
+Body:
+
+```json
+{
+  "type": "EXERCISE" | "EXAM",
+  "kind": "THEORETICAL" | "PRACTICAL",
+  "title": "…",
+  "description": "…",
+  "instructions": "…",
+  "durationMinutes": 90,
+  "openAt": "2026-11-10T09:00:00.000Z",
+  "closeAt": "2026-11-10T11:00:00.000Z",
+  "maxAttempts": 1,
+  "classGroupIds": ["c1…"]
+}
+```
+
+Creates the assessment + draft version 1. `201` with `data` = the assessment DTO. The DTO's `kind` is one of the two enum values, or `null` — the serializer answers `null` for any value outside the enum, which in practice means a row that predates the column. `type` is immutable afterwards.
+
+**Required:** `type`, `kind`, `title`. Everything else is optional, including `openAt` and `closeAt`, which accept an ISO instant, `null`, or `""` (an empty string **clears** the window) — a draft may be prepared before its dates are known, and the database columns are nullable for the same reason. `classGroupIds` may also be omitted, or sent empty: a draft may be prepared before its classes are chosen, and publishing is what requires one.
+
+**`kind` is not `type`.** They are two independent axes and both are stored:
+
+| Field | Values | Decides |
+| --- | --- | --- |
+| `type` | `EXERCISE`, `EXAM` | the assessment's weight and ceremony in the catalogue |
+| `kind` | `THEORETICAL`, `PRACTICAL` | **what the record may contain** — the wizard steps, and whether the version holds questions or a Packet Tracer configuration |
+
+`kind` is required at creation because the two kinds hold records the other forbids — a theoretical assessment may not carry a Packet Tracer template, and a practical one may not carry questions — so a default would silently put every assessment into one of them. It is settled **once**: see the `PATCH` section below for the legacy-`NULL` case, which is the only way a kind is ever assigned after creation.
+
+**Errors.** The body is a `strictObject`, so an unknown field is refused rather than ignored.
+
+The validation rejections are all one response — `400 VALIDATION_FAILED`, with the safe message `Invalid request data` and `errors: [{ field, message }]` carrying the dotted path (`body.kind`):
+
+- missing or invalid `type`, `kind` or `title`; an unrecognised field;
+- `durationMinutes` outside 1–600, `maxAttempts` outside 1–10, `classGroupIds` holding more than 50 entries.
+
+Authentication and CSRF answer differently, as they do on every mutating route — neither is a `400` and neither carries `errors`:
+
+- `401` — not authenticated. `403` — authenticated but not a `TEACHER`, or missing `assessments:write`.
+- `403 EBADCSRFTOKEN` — missing CSRF token on this mutation.
+
+⚠️ **Creation does not validate the window.** `closeAt` earlier than `openAt` is **accepted** here; the ordering is checked when the assessment is published, and refused there as `PUBLISH_VALIDATION_FAILED` with a violation of `AVAILABILITY_WINDOW_INVALID`. Likewise `maxAttempts` accepts 1–10 at creation, but publishing refuses anything above 1 under the MVP rule. Both are recorded here so a client is not surprised by a publish-time refusal of a create-time-accepted field.
 
 ### GET `/api/assessments/:assessmentId`
 Owner only. Returns the assessment, the draft version (if any) with questions/options/accepted answers, the latest published version metadata, and assignments.
 
+### PATCH `/api/assessments/:assessmentId`
+The draft's editable fields. Owner only; `assessments:write`; CSRF required. `200` with `data` = the assessment DTO.
+
+```json
+{ "kind": "THEORETICAL", "title": "…", "description": "…", "instructions": "…",
+  "durationMinutes": 90, "openAt": "…", "closeAt": "…", "maxAttempts": 1 }
+```
+
+Only a `DRAFT` assessment may be corrected — once published the version is frozen. `type` and the class assignment are therefore **absent from this body by design**: changing either after publication would silently alter an assessment students may already have taken. The body is a `strictObject`, so sending them is a `400` rather than a no-op, and it must carry **at least one field** — `{}` is refused with `400 VALIDATION_FAILED` and the message `At least one field must be supplied`.
+
+#### `kind` is settable **once**, and only while the assessment is a draft
+
+`kind` is optional here and exists for exactly one situation: a row written before the column existed, whose kind is `null`. The teacher answers for those rows instead of having one guessed for them.
+
+**The draft check comes first.** The service refuses any non-`DRAFT` assessment before it looks at `kind` at all, so a **published or archived** legacy row answers `409 ASSESSMENT_NOT_DRAFT` and is never answered — it stays `NULL` for good. Only the branch below applies once the assessment is a draft.
+
+- `kind` **absent** → the update proceeds and the kind is untouched.
+- `kind` present, stored kind is `null`, assessment is `DRAFT` → the answer is recorded. `200`.
+- `kind` present, stored kind already set → **`409 ASSESSMENT_KIND_IMMUTABLE`**, message `This assessment already has a type, and it cannot be changed`. This is also what a second concurrent answer receives: the write is a compare-and-swap against `kind IS NULL`, so exactly one of two racing requests can win.
+- `kind: "THEORETICAL"` on a version that already carries a Packet Tracer template → **`409 ASSESSMENT_KIND_MISMATCH`**, message `This assessment has a Packet Tracer template, so it cannot become theoretical`. The version row is read under `SELECT … FOR UPDATE`, so a template written by a transaction still in flight is waited for and then seen.
+
+```json
+{ "status": "error", "code": "ASSESSMENT_KIND_IMMUTABLE", "message": "This assessment already has a type, and it cannot be changed" }
+```
+
+The reverse pairing — answering `PRACTICAL` on a legacy row that already holds questions — is **not** refused. Questions can be removed, so that state is reachable and repairable, and the guard on question creation is what keeps it from spreading.
+
+Other errors: `400 VALIDATION_FAILED` (bad or unknown field, or an empty body), `404 NOT_FOUND` (unknown assessment, another teacher's — deliberately indistinguishable — or a draft with no current version), `409 ASSESSMENT_NOT_DRAFT` when the assessment is not a `DRAFT`.
+
+### DELETE `/api/assessments/:assessmentId`
+
+Permanently removes an assessment and its versions. Owner only; `assessments:write`; CSRF required. This is the only destructive verb on this resource — **archiving is the normal end for an assessment**, and this exists for the drafts a teacher creates by mistake (a duplicate, a title typed against the wrong class) that archive cannot remove.
+
+The mistaken-draft case is the motivating one, **not a restriction**: the only preconditions are ownership and the absence of history, so a published or archived assessment that nobody has attempted can be deleted too.
+
+`200`:
+
+```json
+{ "status": "success", "data": { "id": "a1…", "title": "…", "versionsRemoved": 2 } }
+```
+
+**The history-protection rule.** The assessment is removed only when **no student has attempted any of its versions**. `Attempt`, `AttemptResult` and `GradeHistory` are `Restrict` into the version in the database, so this is the database's own rule and the check only reports it — with one deliberate deviation: the counts exist so that, **in the normal case**, the refusal is a structured `409` rather than a foreign-key violation surfacing as a `500`. The counts are read before the delete transaction opens, so an attempt committed inside that window still reaches the foreign key and therefore still answers `500`; the window is narrow and the data is safe either way, because the key refuses the removal.
+
+- `409 ASSESSMENT_HAS_HISTORY` — at least one attempt, result or grade-history row exists for any version. Message: `This assessment has student attempts or results, so it cannot be deleted. Archive it instead.` **Archive instead**, or leave it in place.
+- `404 NOT_FOUND` — unknown assessment, or another teacher's. The two are answered identically on purpose.
+- `401` / `403` — not authenticated, not a `TEACHER`, missing `assessments:write`, or missing CSRF.
+
+```json
+{ "status": "error", "code": "ASSESSMENT_HAS_HISTORY", "message": "This assessment has student attempts or results, so it cannot be deleted. Archive it instead." }
+```
+
+**What is deliberately NOT deleted.** Nothing on disk. `PacketTracerArtifact.storageKey` is content-addressed by SHA-256, so one `.pka` file can be referenced by several versions and by the template it was built from; deleting a file because one assessment stopped referencing it would break the others. **The rows go; the artifact store is untouched.** A caller must not read a successful `DELETE` as erasure of stored artifacts.
+
+**Every version, not only the latest.** A published-then-republished assessment has several, and all of them are removed — a version left pointing at a deleted assessment is a row nobody can reach and nobody can fix. The removal is one transaction: the assessment, its versions, and the `Restrict` children (`PacketTracerViewer`, `PacketTracerArtifact`) that must go first. Questions, options, accepted answers, class assignments and test runs cascade from the versions. The audit entry is written **after** the commit, so the trail cannot record a deletion that rolled back.
+
 ### PUT `/api/assessments/:assessmentId/draft`
+
+> ⚠️ **Proposed, not implemented.** No `PUT` route exists for this path. The draft's editable fields are served by `PATCH /api/assessments/:assessmentId` above, which is the endpoint a client should use. The body below is kept as the Phase 0 proposal for a version-level draft replacement.
+
 Replaces draft metadata. Body:
 
 ```json
@@ -789,6 +910,9 @@ Replaces draft metadata. Body:
 - Validation: `closeAt > openAt`; `durationMinutes` 1–600; `maxAttempts` 1 (MVP) ; `appealWindowDays` 0–60.
 
 ### POST `/api/assessments/:assessmentId/draft`
+
+> ⚠️ **Proposed, not implemented.** No handler exists for this path. Creating a new version from the latest published content is not exposed yet.
+
 Creates a new draft version from the latest published content (BR-4.11). `409` if a draft already exists. `201` with the new draft.
 
 ### POST `/api/assessments/:assessmentId/draft/questions`
