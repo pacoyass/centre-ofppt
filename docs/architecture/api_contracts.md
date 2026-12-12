@@ -8,7 +8,7 @@
 > 2. **`PATCH /api/assessments/:assessmentId` accepts `kind` once.** Every row written before the column existed carries `NULL`, and the teacher answers for those rows exactly once — **while the assessment is still a `DRAFT`**. A published or archived legacy row cannot be answered through this endpoint and stays `NULL`. The endpoint had **no section in this document at all** before this revision.
 > 3. **`DELETE /api/assessments/:assessmentId` is new.** It removes an assessment only when no student has attempted any of its versions, answers `409 ASSESSMENT_HAS_HISTORY` otherwise, and deliberately leaves content-addressed Packet Tracer artifact files in place.
 >
-> Codes added in § 1.4.5: `ASSESSMENT_KIND_IMMUTABLE`, `ASSESSMENT_HAS_HISTORY`, `ASSESSMENT_KIND_MISMATCH`. **The database column stays nullable** — that is for legacy rows; only the API requires the field on creation. Evidence: the route table, the Zod schemas, the controller, the service, the serializer and `src/modules/academics` (764 tests); **no database was contacted**.
+> Codes added: `ASSESSMENT_KIND_IMMUTABLE` and `ASSESSMENT_HAS_HISTORY` in § 1.4.5, and `ASSESSMENT_KIND_MISMATCH` in § 1.4.1 — the last one there because it is asserted end-to-end with its status and body code, which is that table's criterion. **The database column stays nullable** — that is for legacy rows; only the API requires the field on creation. Evidence: the route table, the Zod schemas, the controller, the service, the serializer and `src/modules/academics` (764 tests); **no database was contacted**.
 
 > **Revision 0.2.3.17 (2026-11-07) — Phase 3.5 service behaviours, and the `resolution` refusal message is now specified.** The last unspecified string is decided: an illegal or `PENDING` resolution is refused with **`400 VALIDATION_FAILED`** carrying a single `resolution` entry whose message is `This resolution is not allowed for this row.`. Also fixed for clients: staging never pre-fills a conflict row, so an email-conflict row is stored and served with `resolution: "PENDING"` while `SKIP` remains its only legal value; `rowNumber` is the source file's line number (a CSV header is line 1, so the first data row is 2); `invalidRows` counts the rows whose stored `validationErrors` is non-empty after validation and is recomputed on every correction, with `validRows = totalRows − invalidRows`; a PDF batch stages every row unmapped (fields `null`, `raw` holding the extracted cells) and therefore reports `validRows: 0` until the teacher corrects it; `UPDATE_EXISTING` records outcome `"UPDATED"`, which is neither `createdCount` nor `enrolledCount`; `failedCount` is derived from rows whose outcome is `"FAILED"`; and the batch summary carries `detectedColumns`, `previewTruncated` and the staging file name. Decisions: `phase_0_2_3_owner_decisions.md` § 25. No enum, code, counter or response field is added.
 
@@ -821,11 +821,16 @@ Creates the assessment + draft version 1. `201` with `data` = the assessment DTO
 
 `kind` is required at creation because the two kinds hold records the other forbids — a theoretical assessment may not carry a Packet Tracer template, and a practical one may not carry questions — so a default would silently put every assessment into one of them. It is settled **once**: see the `PATCH` section below for the legacy-`NULL` case, which is the only way a kind is ever assigned after creation.
 
-**Errors.** The body is a `strictObject`, so an unknown field is refused rather than ignored. Every rejection below is the one response — `400 VALIDATION_FAILED` with the safe message `Invalid request data` and `errors: [{ field, message }]` carrying the dotted path (`body.kind`):
+**Errors.** The body is a `strictObject`, so an unknown field is refused rather than ignored.
+
+The validation rejections are all one response — `400 VALIDATION_FAILED`, with the safe message `Invalid request data` and `errors: [{ field, message }]` carrying the dotted path (`body.kind`):
 
 - missing or invalid `type`, `kind` or `title`; an unrecognised field;
-- `durationMinutes` outside 1–600, `maxAttempts` outside 1–10, `classGroupIds` holding more than 50 entries;
-- `401` / `403` — not authenticated, not a `TEACHER`, or missing `assessments:write`;
+- `durationMinutes` outside 1–600, `maxAttempts` outside 1–10, `classGroupIds` holding more than 50 entries.
+
+Authentication and CSRF answer differently, as they do on every mutating route — neither is a `400` and neither carries `errors`:
+
+- `401` — not authenticated. `403` — authenticated but not a `TEACHER`, or missing `assessments:write`.
 - `403 EBADCSRFTOKEN` — missing CSRF token on this mutation.
 
 ⚠️ **Creation does not validate the window.** `closeAt` earlier than `openAt` is **accepted** here; the ordering is checked when the assessment is published, and refused there as `PUBLISH_VALIDATION_FAILED` with a violation of `AVAILABILITY_WINDOW_INVALID`. Likewise `maxAttempts` accepts 1–10 at creation, but publishing refuses anything above 1 under the MVP rule. Both are recorded here so a client is not surprised by a publish-time refusal of a create-time-accepted field.
