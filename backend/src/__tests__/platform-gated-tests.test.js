@@ -76,12 +76,27 @@ function code(file) {
     .join('\n');
 }
 
+/** A string with `//` line comments and `/* … *\/` blocks removed. */
+function stripComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+}
+
+/**
+ * Every way this repository expresses "which host am I on".
+ *
+ * Deliberately wider than `process.platform`: a gate written as `os.platform()` or against
+ * `RUNNER_OS` skips exactly the same way, and a rail that only recognised the one spelling
+ * would stay green while the confusing red job came back.
+ */
+const HOST_CHECK =
+  /process\.platform|os\.platform\(|RUNNER_OS|process\.env\.[A-Z_]*OS/;
+
 describe('a test that cannot run on this host is not reported as skipped', () => {
   const offenders = testFiles()
     .map((file) => ({ file, source: code(file) }))
     .filter(
       ({ source }) =>
-        /process\.platform/.test(source) &&
+        HOST_CHECK.test(source) &&
         // Chained forms count too: `it.concurrent.skipIf(…)` registers just as well.
         /(describe|it|test)(\.[a-z]+)*\.(skip|skipIf|runIf|todo)\s*\(/.test(
           source,
@@ -131,7 +146,7 @@ describe('a test that cannot run on this host is not reported as skipped', () =>
     expect(files).toContain('__tests__/docker-entrypoint.test.js');
   });
 
-  it('every Windows-only suite the config excludes still exists', () => {
+  it('every Windows-only suite the config excludes still exists, and really is Windows-only', () => {
     /*
      * The other half of the arrangement. `vitest.config.js` cannot collect a Windows-only file
      * off Windows, so a comment inside that file is the only thing stopping a platform guard
@@ -161,21 +176,70 @@ describe('a test that cannot run on this host is not reported as skipped', () =>
     expect(listed.length).toBeGreaterThan(0);
 
     for (const file of listed) {
+      const source = code(file.replace(/^src\//, ''));
+
       expect(fs.existsSync(path.join(SRC, '..', file)), file).toBe(true);
 
-      // And it really is host-gated: adding a portable file to this list would silently remove
-      // its tests from every non-Windows run, and a green rail would be the last thing anyone
-      // looked at.
-      expect(code(file.replace(/^src\//, '')), file).toMatch(
-        /process\.platform/,
-      );
+      /*
+       * And it really is Windows-only. Two signals, because either alone is too weak:
+       *
+       * `process.platform` says the file is platform-aware, but a **portable** file can be too —
+       * `artifact-store.test.js` uses it to pick a fixture path. Listing that file here would
+       * silently drop its tests from every non-Windows run and leave a green rail, which is
+       * worse than no rail.
+       *
+       * The Windows-only mechanism is what actually separates them: this repository's
+       * host-specific suites drive `powershell.exe`. The check is deliberately narrow — a new
+       * Windows-only suite that uses something else will fail here and should be added to the
+       * signal list deliberately, not waved through.
+       */
+      expect(
+        source,
+        `${file} is listed as Windows-only but is not platform-aware`,
+      ).toMatch(/process\.platform|os\.platform\(/);
+      expect(
+        source,
+        `${file} is listed as Windows-only but never names a Windows-only mechanism ` +
+          '(powershell). A portable file here would lose its tests on Linux.',
+      ).toMatch(/powershell/i);
     }
 
-    // The exclusion must be live, in the shape it is written. Commenting the list out, or
-    // inverting the ternary, switches the fix off while leaving this file green.
-    expect(config).not.toMatch(/\/\/\s*const WINDOWS_ONLY_SUITES/);
-    expect(config).toMatch(
-      /process\.platform === 'win32' \? \[\] : WINDOWS_ONLY_SUITES/,
-    );
+    // The list must be referenced outside a comment: commenting the spread out switches the fix
+    // off while leaving the declaration — and therefore the block above — intact.
+    expect(stripComments(config)).toMatch(/WINDOWS_ONLY_SUITES/);
+  });
+
+  it('the exclusion is resolved by the real config, and the right way round', async () => {
+    /*
+     * The previous version of this check asserted the ternary's *text*, which is brittle — a
+     * reformat breaks it while proving nothing about the resolved array, and inverting it would
+     * still match a loose pattern. This imports the config and inspects what Vitest will
+     * actually use.
+     *
+     * The polarity assertion is platform-dependent by nature: on Windows the entries must be
+     * absent, elsewhere present. On the Linux runner — where the gate lives — that is a direct
+     * proof the file is excluded. On Windows it is the mirror, which is the best a Windows
+     * checkout can do; the CI run is what certifies the Linux side.
+     */
+    const { default: config } = await import('../../vitest.config.js');
+    const exclude = config.test.exclude;
+
+    expect(Array.isArray(exclude)).toBe(true);
+    // `configDefaults.exclude` must survive: a bare `exclude` would send the runner scanning
+    // `node_modules`.
+    expect(
+      exclude.some((entry) => String(entry).includes('node_modules')),
+    ).toBe(true);
+
+    const isWindows = process.platform === 'win32';
+
+    for (const file of [
+      'src/modules/packet-tracer/__tests__/uia-findfirst.test.js',
+    ]) {
+      expect(
+        exclude.includes(file),
+        `${file} should be excluded ${isWindows ? 'on no platform' : 'off Windows'}`,
+      ).toBe(!isWindows);
+    }
   });
 });
