@@ -143,6 +143,9 @@ async function loadDraftVersion(teacherId, assessmentId, client = prisma) {
     select: {
       id: true,
       status: true,
+      // Read here, and returned, so a caller that has to care about the kind does not
+      // read the assessment a second time. Only `createQuestion` cares.
+      kind: true,
       versions: {
         orderBy: { versionNumber: 'desc' },
         take: 1,
@@ -165,7 +168,48 @@ async function loadDraftVersion(teacherId, assessmentId, client = prisma) {
   const version = assessment.versions?.[0];
   if (!version) throw new NotFoundError('Assessment not found');
 
-  return { assessmentId: assessment.id, versionId: version.id };
+  return {
+    assessmentId: assessment.id,
+    versionId: version.id,
+    kind: assessment.kind ?? null,
+  };
+}
+
+/**
+ * Refuses a question on an assessment whose kind is practical.
+ *
+ * ## Why this exists in the service
+ *
+ * The wizard does not show a question editor for a practical assessment, but that is a
+ * property of one client. This endpoint is reachable directly, so the rule has to hold
+ * where the write happens.
+ *
+ * ## Why `null` is allowed, and why that is not a guess
+ *
+ * Every assessment written before the kind column existed has none, and the editor asks
+ * its teacher rather than inventing one. Until that answer exists the premise of this
+ * refusal — that the assessment is practical — has not been established, so refusing
+ * would be the guess. A `null` assessment is therefore accepted here and accepted by the
+ * Packet Tracer guard too; the two agree because they read the same column the same way.
+ *
+ * ## Why only creation is guarded
+ *
+ * A question can already exist on a practical assessment, by a route nobody has to
+ * imagine: an assessment that held questions before its kind was answered, and was then
+ * answered "PRACTICAL". Refusing the delete would make that state permanent and leave
+ * the teacher with no way to repair it. Creating is what the rule forbids; removing or
+ * correcting what is already there is how the rule gets honoured.
+ *
+ * @param {string|null} kind the assessment's persisted kind
+ * @throws {ConflictError} with `ASSESSMENT_KIND_MISMATCH`
+ */
+function assertKindAllowsQuestions(kind) {
+  if (kind === 'PRACTICAL') {
+    throw new ConflictError(
+      'This is a practical assessment, so it cannot hold questions',
+      'ASSESSMENT_KIND_MISMATCH',
+    );
+  }
 }
 
 /**
@@ -287,11 +331,15 @@ export class QuestionService {
     });
 
     const created = await prisma.$transaction(async (tx) => {
-      const { versionId } = await loadDraftVersion(
+      const { versionId, kind } = await loadDraftVersion(
         actingTeacherId,
         assessmentId,
         tx,
       );
+
+      // Inside the transaction, before any write: a rejected create must leave no
+      // question, no options, no accepted answers and no recomputed total behind.
+      assertKindAllowsQuestions(kind);
 
       const position = await nextPosition(tx, versionId);
 

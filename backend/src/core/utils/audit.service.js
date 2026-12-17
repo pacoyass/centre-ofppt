@@ -67,6 +67,10 @@ export const AuditAction = {
   ASSESSMENT_CLOSED: 'ASSESSMENT_CLOSED',
   ASSESSMENT_ARCHIVED: 'ASSESSMENT_ARCHIVED',
   ASSESSMENT_RESTORED: 'ASSESSMENT_RESTORED',
+  /// The row is gone after this, so the audit entry is the only remaining record
+  /// that the assessment existed. `details` therefore carries its identifier and
+  /// its title, which no foreign key can supply afterwards.
+  ASSESSMENT_DELETED: 'ASSESSMENT_DELETED',
 
   // Academic — draft questions. `details` carries the identifier and the type,
   // never a prompt body or an accepted answer.

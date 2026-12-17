@@ -57,14 +57,64 @@ const mocks = vi.hoisted(() => {
     run: null,
     /** What `packetTracerTemplate.findFirst` answers for a template lookup. */
     templateRow: null,
+    /**
+     * Values `assessmentVersion.findFirst` answers in order, before falling back to
+     * `version`.
+     *
+     * `updateSetting` reads the version twice — once to establish ownership, once under the
+     * lock — and the two must be able to differ, because reading the *locked* value rather
+     * than the first one is the behaviour under test.
+     */
+    versionQueue: [],
   };
 
-  const record = (method, result) => (args) => {
-    calls.push({ method, args });
-    return Promise.resolve(
-      typeof result === 'function' ? result(args) : result,
-    );
-  };
+  /**
+   * The version a read answers: the next queued value, or the standing fixture.
+   *
+   * Shared by the root client and the transaction client, so a queued pair is consumed in
+   * the order the two reads happen.
+   */
+  const versionRead = () =>
+    state.versionQueue.length > 0 ? state.versionQueue.shift() : state.version;
+
+  /**
+   * Records a statement.
+   *
+   * `args` stays the first argument, which is what every existing assertion reads
+   * (`call.args.data`, `call.args.where`). `rawArgs` keeps the whole argument list, because a
+   * tagged-template call passes the SQL fragments first and the bind parameters after them —
+   * and whether the version id travels as a bind parameter rather than inside the statement
+   * text is exactly what one test needs to see.
+   */
+  /**
+   * Records a statement.
+   *
+   * `args` stays the first argument, which is what every existing assertion reads
+   * (`call.args.data`, `call.args.where`). `rawArgs` keeps the whole argument list, because a
+   * tagged-template call passes the SQL fragments first and the bind parameters after them —
+   * and whether the version id travels as a bind parameter rather than inside the statement
+   * text is exactly what one test needs to see.
+   *
+   * `via` says which client issued it, `'root'` or `'tx'`. Without it a write through `tx`
+   * and a write through the root client are indistinguishable — both push the same method
+   * name — so a test could not tell whether the write was inside the transaction that holds
+   * the lock. A mutation proved that gap: moving the write to the root client went
+   * undetected until this field existed.
+   */
+  const record =
+    (method, result, via = 'root') =>
+    (...allArgs) => {
+      calls.push({ method, args: allArgs[0], rawArgs: allArgs, via });
+      return Promise.resolve(
+        typeof result === 'function' ? result(allArgs[0]) : result,
+      );
+    };
+
+  /** The version delegate, tagged with the client it belongs to. */
+  const versionDelegate = (via) => ({
+    findFirst: record('assessmentVersion.findFirst', versionRead, via),
+    update: record('assessmentVersion.update', () => state.version, via),
+  });
 
   const runDelegate = {
     findFirst: record('packetTracerTestRun.findFirst', () => state.candidate),
@@ -96,6 +146,23 @@ const mocks = vi.hoisted(() => {
   };
 
   const tx = {
+    /**
+     * The row lock `updateSetting` takes, following `lockAttempt` in `appeals.service.js`.
+     *
+     * Recorded like every other statement so a test can assert the order — that it is
+     * issued before the kind is read and before anything is written.
+     */
+    $queryRaw: record('$queryRaw', () => [{ id: 'version-1' }], 'tx'),
+    // `updateSetting` re-reads the version and the assessment's kind under the lock, so the
+    // transaction client needs the same delegates the root client has.
+    assessmentVersion: versionDelegate('tx'),
+    packetTracerTemplate: {
+      findFirst: record(
+        'packetTracerTemplate.findFirst',
+        () => state.templateRow,
+        'tx',
+      ),
+    },
     packetTracerTestRun: runDelegate,
     packetTracerArtifact: artifactDelegate,
   };
@@ -106,9 +173,8 @@ const mocks = vi.hoisted(() => {
     // sets it.
     $transaction: vi.fn((fn) => fn(tx)),
     assessmentVersion: {
-      findFirst: record('assessmentVersion.findFirst', () => state.version),
+      ...versionDelegate('root'),
       findUnique: record('assessmentVersion.findUnique', () => state.version),
-      update: record('assessmentVersion.update', () => state.version),
     },
     packetTracerTemplate: {
       findMany: record('packetTracerTemplate.findMany', () => []),
@@ -228,6 +294,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   calls.length = 0;
   state.version = version();
+  state.versionQueue = [];
   state.candidate = { id: 'run-1' };
   state.claimCount = 1;
   state.terminalCount = 1;
@@ -1278,5 +1345,437 @@ describe('updateSetting — the spec/template invariant (L-1)', () => {
 
     const update = callsFor('assessmentVersion.update').at(-1);
     expect(update.args.data.packetTracerSpec).toBeNull();
+  });
+});
+
+/**
+ * The kind guard on `updateSetting`.
+ *
+ * ## Why this suite exists
+ *
+ * The wizard shows the Packet Tracer panel only for a practical assessment, but that is a
+ * property of one client. The version routes are reachable directly, so until this guard
+ * existed a theoretical assessment could be given a template and a specification by anyone
+ * who sent the request.
+ *
+ * ## The two decisions the tests pin
+ *
+ * **`null` is allowed.** Every assessment written before the kind column existed has none,
+ * and the editor asks its teacher rather than inventing one. Until that answer exists, the
+ * premise of the refusal — that the assessment is theoretical — has not been established,
+ * so refusing would be the guess. The same policy is asserted in
+ * `academics/__tests__/question-kind-guard.test.js`, from the other side.
+ *
+ * **Clearing is allowed.** A theoretical assessment holding a template is reachable: a
+ * legacy row that already carried one, answered "THEORETICAL" afterwards. Clearing is the
+ * only way out of that state. What is refused is a call that would store a template or a
+ * specification — the direction that creates the state.
+ */
+describe('updateSetting — the kind guard', () => {
+  /** A version whose assessment carries the kind under test. */
+  const versionOfKind = (kind, overrides = {}) =>
+    version({
+      assessment: {
+        id: 'assessment-1',
+        teacherId: 'teacher-1',
+        type: 'EXAM',
+        kind,
+      },
+      ...overrides,
+    });
+
+  const SPEC = { topology: { devices: [], links: [], removeDevices: [] } };
+
+  const save = (input) =>
+    PacketTracerService.updateSetting({
+      teacherId: 'teacher-1',
+      assessmentId: 'assessment-1',
+      versionId: 'version-1',
+      ...input,
+    });
+
+  describe('a theoretical assessment refuses Packet Tracer content', () => {
+    it('refuses a template, with the shared error code', async () => {
+      state.version = versionOfKind('THEORETICAL');
+      state.templateRow = { id: 'template-1' };
+
+      await expect(save({ templateId: 'template-1' })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'ASSESSMENT_KIND_MISMATCH',
+      });
+    });
+
+    it('refuses a specification', async () => {
+      state.version = versionOfKind('THEORETICAL');
+
+      await expect(save({ spec: SPEC })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'ASSESSMENT_KIND_MISMATCH',
+      });
+    });
+
+    it('refuses both together, before either is written', async () => {
+      state.version = versionOfKind('THEORETICAL');
+      state.templateRow = { id: 'template-1' };
+
+      await expect(
+        save({ templateId: 'template-1', spec: SPEC }),
+      ).rejects.toMatchObject({ code: 'ASSESSMENT_KIND_MISMATCH' });
+
+      // Nothing was written: the guard runs before the first statement that builds `data`.
+      expect(callsFor('assessmentVersion.update')).toHaveLength(0);
+    });
+
+    it('does not even look the template up', async () => {
+      state.version = versionOfKind('THEORETICAL');
+
+      await expect(save({ templateId: 'template-1' })).rejects.toThrow();
+
+      // Reaching the lookup would mean the guard had been placed after work the refusal
+      // does not need to have done.
+      expect(callsFor('packetTracerTemplate.findFirst')).toHaveLength(0);
+    });
+  });
+
+  describe('a theoretical assessment can still be cleared', () => {
+    it('allows removing the template', async () => {
+      // The only way out of a state a legacy row can already be in. Refusing it would make
+      // the inconsistency permanent.
+      state.version = versionOfKind('THEORETICAL');
+
+      await save({ templateId: null });
+
+      const update = callsFor('assessmentVersion.update').at(-1);
+      expect(update.args.data.packetTracerTemplateId).toBeNull();
+    });
+
+    it('allows clearing the specification on its own', async () => {
+      state.version = versionOfKind('THEORETICAL');
+
+      await save({ spec: null });
+
+      const update = callsFor('assessmentVersion.update').at(-1);
+      expect(update.args.data.packetTracerSpec).toBeNull();
+    });
+  });
+
+  describe('a practical assessment is untouched', () => {
+    it('accepts a template', async () => {
+      state.version = versionOfKind('PRACTICAL');
+      state.templateRow = { id: 'template-1' };
+
+      await save({ templateId: 'template-1' });
+
+      const update = callsFor('assessmentVersion.update').at(-1);
+      expect(update.args.data.packetTracerTemplateId).toBe('template-1');
+    });
+
+    it('accepts a specification', async () => {
+      state.version = versionOfKind('PRACTICAL');
+
+      await save({ spec: SPEC });
+
+      const update = callsFor('assessmentVersion.update').at(-1);
+      expect(update.args.data.packetTracerSpec).toBeTruthy();
+    });
+  });
+
+  describe('a legacy assessment with no kind is accepted', () => {
+    /**
+     * The same policy as the question guard, read from the same column. The two agree
+     * because neither invents an answer.
+     */
+    it('accepts a template when the kind was never recorded', async () => {
+      state.version = versionOfKind(null);
+      state.templateRow = { id: 'template-1' };
+
+      await save({ templateId: 'template-1' });
+
+      expect(callsFor('assessmentVersion.update')).toHaveLength(1);
+    });
+
+    it('accepts a specification when the kind was never recorded', async () => {
+      state.version = versionOfKind(null);
+
+      await save({ spec: SPEC });
+
+      expect(callsFor('assessmentVersion.update')).toHaveLength(1);
+    });
+
+    it('accepts it when the column is absent from the row entirely', async () => {
+      // The pre-guard fixture: an assessment read before the column existed, or a select
+      // that does not project it. Both mean "not answered", and neither is a guess.
+      state.version = version();
+      state.templateRow = { id: 'template-1' };
+
+      expect(state.version.assessment.kind).toBeUndefined();
+
+      await save({ templateId: 'template-1' });
+
+      expect(callsFor('assessmentVersion.update')).toHaveLength(1);
+    });
+
+    it('does not convert the kind while it is there', async () => {
+      state.version = versionOfKind(null);
+      state.templateRow = { id: 'template-1' };
+
+      await save({ templateId: 'template-1' });
+
+      // Saving a template must not answer the kind question by implication — otherwise a
+      // legacy theoretical assessment would silently become practical.
+      const writes = calls.filter((call) =>
+        call.method.startsWith('assessment.'),
+      );
+      expect(writes).toEqual([]);
+    });
+  });
+
+  describe('the existing checks still come first', () => {
+    it('answers not-found for a version the teacher does not own', async () => {
+      // `loadOwnedVersion` puts ownership in the query, so a foreign row and a missing one
+      // answer the same 404 — and the kind is never read, so it cannot leak.
+      state.version = null;
+
+      await expect(save({ templateId: 'template-1' })).rejects.toMatchObject({
+        statusCode: 404,
+      });
+    });
+
+    it('still refuses a published version, and says so rather than blaming the kind', async () => {
+      state.version = versionOfKind('THEORETICAL', { publishedAt: new Date() });
+
+      await expect(save({ templateId: 'template-1' })).rejects.toThrow(
+        /already published/,
+      );
+    });
+
+    it('still refuses a spec with no template', async () => {
+      state.version = versionOfKind('PRACTICAL', {
+        packetTracerTemplateId: null,
+        packetTracerTemplate: null,
+        packetTracerSpec: null,
+      });
+
+      await expect(save({ spec: SPEC })).rejects.toMatchObject({
+        code: 'PACKET_TRACER_TEMPLATE_REQUIRED',
+      });
+    });
+
+    it('still refuses a call that supplies neither field', async () => {
+      state.version = versionOfKind('PRACTICAL');
+
+      await expect(save({})).rejects.toThrow(/Provide templateId or spec/);
+    });
+  });
+});
+
+/**
+ * The row lock, and the order it imposes.
+ *
+ * ## Why the lock is asserted and not just the refusal
+ *
+ * The two guards each refuse the wrong kind, and each is straightforward on its own. What
+ * neither can do alone is survive the other running at the same time: `updateSetting` reads
+ * the kind, `updateAssessment` writes it, and without a shared row lock the read can be
+ * stale by the time this method's write lands. The lock is therefore load-bearing, and a
+ * test that only checked the refusal would still pass if the lock were quietly dropped —
+ * which is exactly what an earlier version of these tests did.
+ *
+ * ## What can be proved without a database
+ *
+ * A mocked `tx` cannot prove that two connections serialise; it proves only that the
+ * statements are issued, in which order, and with the id as a bind parameter. The
+ * serialisation itself is argued from the isolation level and the lock — see the note in the
+ * service. The real-Postgres evidence lives in `packet-tracer-lock.integration.test.js`.
+ */
+describe('updateSetting — the row lock', () => {
+  const versionOfKind = (kind) =>
+    version({
+      assessment: {
+        id: 'assessment-1',
+        teacherId: 'teacher-1',
+        type: 'EXAM',
+        kind,
+      },
+    });
+
+  const SPEC = { topology: { devices: [], links: [], removeDevices: [] } };
+
+  const save = (input) =>
+    PacketTracerService.updateSetting({
+      teacherId: 'teacher-1',
+      assessmentId: 'assessment-1',
+      versionId: 'version-1',
+      ...input,
+    });
+
+  const indexOf = (method) => calls.findIndex((call) => call.method === method);
+
+  /** The index of the version read issued by the transaction client — the locked one. */
+  const lockedReadIndex = () =>
+    calls.findIndex(
+      (call) =>
+        call.method === 'assessmentVersion.findFirst' && call.via === 'tx',
+    );
+
+  beforeEach(() => {
+    state.version = versionOfKind('PRACTICAL');
+  });
+
+  it('locks the exact version row with FOR UPDATE', async () => {
+    await save({ spec: SPEC });
+
+    const locked = callsFor('$queryRaw');
+    expect(locked).toHaveLength(1);
+
+    const sql = locked[0].args.join('?');
+    expect(sql).toMatch(/SELECT id/);
+    expect(sql).toMatch(/FROM assessment_versions/);
+    expect(sql).toMatch(/WHERE id = \?/);
+    expect(sql).toMatch(/FOR UPDATE/);
+  });
+
+  it('passes the version id as a bind parameter, not in the statement text', async () => {
+    await save({ spec: SPEC });
+
+    const locked = callsFor('$queryRaw')[0];
+
+    // A tagged-template call hands over the SQL fragments first and the values after, so
+    // the id must appear among the values and never inside the fragments.
+    expect(locked.rawArgs[1]).toBe('version-1');
+    expect(locked.rawArgs[0].join('')).not.toContain('version-1');
+  });
+
+  it('takes the lock before it reads the kind', async () => {
+    await save({ spec: SPEC });
+
+    // The re-read under the lock is the transaction client's. A lock taken after the read
+    // would guard a value that is already stale, so this is the ordering that matters.
+    expect(indexOf('$queryRaw')).toBeGreaterThanOrEqual(0);
+    expect(lockedReadIndex()).toBeGreaterThan(indexOf('$queryRaw'));
+  });
+
+  it('takes the lock before it writes anything', async () => {
+    await save({ spec: SPEC });
+
+    expect(indexOf('$queryRaw')).toBeLessThan(
+      indexOf('assessmentVersion.update'),
+    );
+  });
+
+  it('takes the lock before it looks a template up', async () => {
+    state.templateRow = { id: 'template-1' };
+
+    await save({ templateId: 'template-1' });
+
+    expect(indexOf('$queryRaw')).toBeLessThan(
+      indexOf('packetTracerTemplate.findFirst'),
+    );
+  });
+
+  it('writes through the transaction client, so the lock spans the write', async () => {
+    await save({ spec: SPEC });
+
+    // A write on the root client would take its own lock in its own transaction, after this
+    // one had already released — the lock would guard the read and nothing else. This
+    // assertion is why the recorder tags each call with its client: without the tag the two
+    // are indistinguishable and the mutation that moves the write outside goes unnoticed.
+    expect(mocks.prismaMock.$transaction).toHaveBeenCalledTimes(1);
+
+    const writes = calls.filter(
+      (call) => call.method === 'assessmentVersion.update',
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0].via).toBe('tx');
+  });
+
+  it('locks even when it is about to refuse', async () => {
+    state.version = versionOfKind('THEORETICAL');
+
+    await expect(save({ templateId: 'template-1' })).rejects.toMatchObject({
+      code: 'ASSESSMENT_KIND_MISMATCH',
+    });
+
+    // The refusal has to rest on the locked value, or it is the stale read talking.
+    expect(callsFor('$queryRaw')).toHaveLength(1);
+  });
+
+  it('reads the template from the locked row when judging a spec', async () => {
+    // The version as the *first* read saw it has no template; the locked row does. The spec
+    // must be judged on what the row holds now — so this passes only if the locked value is
+    // the one used. Judging on the first read would raise
+    // `PACKET_TRACER_TEMPLATE_REQUIRED` instead.
+    state.versionQueue = [
+      { ...versionOfKind('PRACTICAL'), packetTracerTemplateId: null },
+      { ...versionOfKind('PRACTICAL'), packetTracerTemplateId: 'template-1' },
+    ];
+
+    await save({ spec: SPEC });
+
+    const update = callsFor('assessmentVersion.update').at(-1);
+    expect(update.args.data.packetTracerSpec).toBeTruthy();
+  });
+
+  it('refuses a spec against a locked row that has no template', async () => {
+    // The other direction: the first read sees a template, the locked row has none. The
+    // locked value wins here too.
+    state.versionQueue = [
+      { ...versionOfKind('PRACTICAL'), packetTracerTemplateId: 'template-1' },
+      { ...versionOfKind('PRACTICAL'), packetTracerTemplateId: null },
+    ];
+
+    await expect(save({ spec: SPEC })).rejects.toMatchObject({
+      code: 'PACKET_TRACER_TEMPLATE_REQUIRED',
+    });
+    expect(callsFor('assessmentVersion.update')).toHaveLength(0);
+  });
+
+  it('refuses when the kind was answered while it waited for the lock', async () => {
+    // Scenario A, at the level a mock can express: the read that opened the call saw
+    // `kind = NULL` — the guard would have passed — and the row changed while this call was
+    // waiting for the lock. `updateAssessment` committing `THEORETICAL` in that window is
+    // exactly the race; the locked read is what turns it into a refusal. Reading the first
+    // value instead would store a template against a theoretical assessment.
+    state.versionQueue = [
+      { ...versionOfKind(null) },
+      { ...versionOfKind('THEORETICAL') },
+    ];
+
+    await expect(save({ spec: SPEC })).rejects.toMatchObject({
+      code: 'ASSESSMENT_KIND_MISMATCH',
+    });
+
+    // The lock was taken, so the refusal rests on the value read under it.
+    expect(callsFor('$queryRaw')).toHaveLength(1);
+    expect(callsFor('assessmentVersion.update')).toHaveLength(0);
+  });
+
+  it('accepts when the kind was answered PRACTICAL while it waited', async () => {
+    // The other direction of the same window: an assessment answered "practical" in the
+    // meantime is one this write agrees with.
+    state.versionQueue = [
+      { ...versionOfKind(null) },
+      { ...versionOfKind('PRACTICAL') },
+    ];
+
+    await save({ spec: SPEC });
+
+    expect(callsFor('assessmentVersion.update')).toHaveLength(1);
+  });
+
+  it('reports the new state only after the transaction has ended', async () => {
+    // `getTestState` reads through the root client. Called inside the transaction it would
+    // read the pre-commit row and report the old setting back to the teacher.
+    await save({ spec: SPEC });
+
+    const transactionEnd = calls.findIndex(
+      (call) => call.method === 'assessmentVersion.update',
+    );
+    const stateRead = calls.findIndex(
+      (call, index) =>
+        index > transactionEnd && call.method === 'assessmentVersion.findFirst',
+    );
+
+    expect(stateRead).toBeGreaterThan(transactionEnd);
   });
 });

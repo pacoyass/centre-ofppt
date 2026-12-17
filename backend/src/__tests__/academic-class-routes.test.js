@@ -208,7 +208,24 @@ describe('GET /api/classes — authorization chain', () => {
     expect(response.status).toBe(403);
   });
 
-  it('allows the dual SUPERADMIN + TEACHER account (A-1-g)', async () => {
+  it('refuses the forbidden TEACHER + ADMIN combination academic access', async () => {
+    // TEACHER + ADMIN is the other forbidden pair. The route's role gate admits
+    // it (it holds TEACHER) and the academic middleware must refuse it.
+    state.user = teacher({
+      role: 'TEACHER',
+      roles: ['TEACHER', 'ADMIN'],
+      permissions: [...TEACHER_PERMISSIONS],
+    });
+
+    const response = await get('/api/classes');
+
+    expect(response.status).toBe(403);
+  });
+
+  it('refuses the forbidden SUPERADMIN + TEACHER combination academic access', async () => {
+    // TEACHER + SUPERADMIN is a forbidden role pair: it is rejected by the
+    // invariant at every mutation and must never act as an academic actor.
+    // A stale combined account therefore gets the academic denial, not a 200.
     state.user = teacher({
       role: 'SUPERADMIN',
       roles: ['SUPERADMIN', 'TEACHER'],
@@ -217,7 +234,7 @@ describe('GET /api/classes — authorization chain', () => {
 
     const response = await get('/api/classes');
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(403);
   });
 
   it('returns 403 for a TEACHER holding no classes:read permission', async () => {

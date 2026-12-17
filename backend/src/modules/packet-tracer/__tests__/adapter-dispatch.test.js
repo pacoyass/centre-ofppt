@@ -1213,7 +1213,18 @@ describe('the job-object supervisor', () => {
     child.emit('close', 0, null);
   });
 
-  it.skipIf(process.platform !== 'win32')(
+  /*
+   * Registered on Windows, and **not registered anywhere else**: this one starts a real
+   * supervised child through PowerShell. The other 77 tests in this file run on every platform.
+   *
+   * `it.skipIf(process.platform !== 'win32')` — and its twin `it.runIf`, which Vitest implements
+   * as `skipIf(!condition)` — would collect it and report it as *skipped*, and one skip is
+   * enough to fail the `backend-redis` zero-skip gate. See the note in `uia-findfirst.test.js`
+   * for the measurements behind that claim.
+   */
+  const itOnWindows = process.platform === 'win32' ? it : () => {};
+
+  itOnWindows(
     'reports a real supervised child exit code and stderr',
     async () => {
       const fs = await import('node:fs');

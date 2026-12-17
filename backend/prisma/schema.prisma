@@ -476,6 +476,29 @@ enum AssessmentStatus {
   ARCHIVED
 }
 
+/// Whether an assessment is theoretical or practical.
+///
+/// ## Why this is a separate dimension from `AssessmentType`
+///
+/// `AssessmentType` is `EXERCISE | EXAM` — how much an assessment counts for, not what
+/// kind of work it asks for. It is read by the dashboard's exercise/exam totals
+/// (`dashboard.service.js`), by the student assessment list
+/// (`student-assessment.service.js`) and by the create schema's own enum. Folding
+/// "theoretical/practical" into it would change the meaning of a column three other
+/// features already depend on.
+///
+/// ## Why it is stored rather than derived
+///
+/// The only current signal for "practical" is `AssessmentVersion.packetTracerTemplateId`,
+/// and that is editable: a teacher can clear the template and the assessment stops looking
+/// practical. The kind has to be chosen before the details are entered and stay fixed
+/// after, which is a fact about the assessment rather than a consequence of its current
+/// contents.
+enum AssessmentKind {
+  THEORETICAL
+  PRACTICAL
+}
+
 enum ResultsVisibility {
   IMMEDIATE
   AFTER_CLOSE
@@ -726,6 +749,17 @@ model Assessment {
   /// assignment and results. Differentiation is data, not shape.
   type       AssessmentType
   status     AssessmentStatus @default(DRAFT)
+  /// Theoretical or practical. `NULL` on every row written before this column
+  /// existed, and nullable rather than backfilled on purpose: the value was never
+  /// recorded, so any default would be an invention. The editor reads a `NULL` as
+  /// "kind not set", shows that, and lets the teacher set it once — it never
+  /// guesses, because guessing "theoretical" on an assessment that holds a Packet
+  /// Tracer configuration would present the wrong flow.
+  ///
+  /// Once set it is not changed: an assessment's questions and its practical
+  /// configuration are not interchangeable, so switching would have to decide what
+  /// becomes of the records the new kind forbids.
+  kind       AssessmentKind?
   archivedAt DateTime?
   /// P0-4 (2026-11-29): early closure is stored here, on the assessment, rather
   /// than by mutating the published version's `closeAt`. `NULL` means the

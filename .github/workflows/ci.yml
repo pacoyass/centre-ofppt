@@ -84,6 +84,10 @@ jobs:
           # `a1h-role-seed` below, on its own database. This job has no zero-skip
           # assertion (it is memory mode, where the Redis suites legitimately skip).
           VITEST_EXCLUDE_A1H: '1'
+          # The two `topos_race_` suites need a database of their own, and only
+          # `race-integration` below has one. Nothing asserts skips in memory mode, so
+          # excluding them here is tidiness rather than a gate.
+          VITEST_EXCLUDE_RACE_DB: '1'
 
       - name: Build
         working-directory: ./backend
@@ -181,6 +185,11 @@ jobs:
           # below against its own database, so this suite keeps its Redis zero-skip
           # assertion without ever touching a database that a destructive test writes.
           VITEST_EXCLUDE_A1H: '1'
+          # Also excludes the two race/lock integration suites, which need a
+          # `topos_race_` database that only `race-integration` provides. Collected here
+          # they would skip — and a skip fails the zero-skip assertion below, which is
+          # exactly the check that must not be loosened to accommodate them.
+          VITEST_EXCLUDE_RACE_DB: '1'
 
       - name: Assert Redis-dependent tests executed (no silent skips)
         working-directory: ./backend
@@ -282,6 +291,128 @@ jobs:
           # The only place this flag is set in the whole repository. Valid solely
           # because DATABASE_URL above is this job's own per-run database.
           A1H_DISPOSABLE_DB: '1'
+
+  # The two Packet Tracer integration suites that take real row locks.
+  #
+  # They cannot share the Redis-mode job's database: that job asserts zero skips, and these
+  # two would be collected there, skip (no `topos_race_` database is configured), and fail
+  # the assertion. Excluding them from that job keeps the assertion true; running them here
+  # is what keeps them covered. Loosening the assertion was the alternative, and it would
+  # have traded a real gate for a green tick.
+  #
+  # `TOPOS_RACE_DB_REQUIRED=1` is what makes this job a gate rather than a formality. Without
+  # it the suites *skip* when the database is missing — and a skipped suite is a green suite.
+  # With it, a missing or misnamed database fails the file at import, so the job goes red.
+  #
+  # Never point this job at the project's database. `scripts/lib/race-database.js` refuses any
+  # name but `topos_race_<8 hex>` — in the suites, in this job's own seed, and in both modes.
+  race-integration:
+    runs-on: ubuntu-latest
+
+    services:
+      # Dedicated, ephemeral, no volume, and named to the pattern the gate accepts.
+      #
+      # `POSTGRES_HOST_AUTH_METHOD: trust` removes the credential rather than hiding it. Two facts
+      # make that safe **here and nowhere else**: the container is created at job start and
+      # declares no `volumes:`, and the only durable state it ever holds is the migrated schema
+      # plus the one fixture row this job seeds — all of it gone with the runner. The secret it
+      # replaces is the default this file already publishes in the three services above, so
+      # `trust` grants no reachability, privilege or lifetime that the published secret did not
+      # already grant — while `postgres` is the only role and no migration creates another. It
+      # does mean a `DATABASE_URL` in this job carries no credential at all, which is strictly
+      # less to leak into a world-readable log.
+      #
+      # ⚠️ Do not copy this service block into another job. Upstream documents `trust` as "not
+      # recommended" because it accepts any client that reaches the port without a password —
+      # harmless for a container that exists for one job, and a serious downgrade for a database
+      # whose secret is not already public. `ci-race-provisioning.test.js` fails if `trust` ever
+      # appears in another job of this workflow.
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: topos_race_c0de0001
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      # `packet-tracer.service.js` imports the BullMQ queue module at load, so the suites are
+      # given the same Redis the main job provides rather than assumed not to need it. 6399
+      # is the port `REDIS_URL` below names.
+      redis:
+        image: redis:7
+        ports:
+          - 6399:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./backend
+        run: npm ci
+
+      - name: Generate ephemeral CI test secrets
+        working-directory: ./backend
+        run: node scripts/generate-ci-test-env.mjs
+
+      - name: Generate Prisma Client
+        working-directory: ./backend
+        run: npx prisma generate --config ./prisma.config.js
+        env:
+          DATABASE_URL: postgresql://postgres@localhost:5432/topos_race_c0de0001
+
+      - name: Apply migrations
+        working-directory: ./backend
+        run: npx prisma migrate deploy --config ./prisma.config.js
+        env:
+          DATABASE_URL: postgresql://postgres@localhost:5432/topos_race_c0de0001
+
+      # The lock suite takes `SELECT … FOR UPDATE` on an existing `users` row and fails on an
+      # empty table, so the freshly migrated database needs exactly one. The seed checks the
+      # connection's own identity against the pattern *before* it writes, refuses the project
+      # database, and is safe to re-run.
+      - name: Seed the lock-suite fixture
+        working-directory: ./backend
+        run: node scripts/seed-race-fixture.mjs
+        env:
+          DATABASE_URL: postgresql://postgres@localhost:5432/topos_race_c0de0001
+          REDIS_REQUIRED: 'false'
+          NODE_ENV: test
+
+      - name: Run the race and lock integration suites
+        working-directory: ./backend
+        run: >-
+          npm run test --
+          src/modules/packet-tracer/__tests__/assessment-kind-race.integration.test.js
+          src/modules/packet-tracer/__tests__/packet-tracer-lock.integration.test.js
+        env:
+          DATABASE_URL: postgresql://postgres@localhost:5432/topos_race_c0de0001
+          TOPOS_RACE_DB_REQUIRED: '1'
+          REDIS_URL: redis://127.0.0.1:6399
+          TOKEN_ISSUER: ci-test-issuer
+          TOKEN_AUDIENCE: ci-test-audience
+          SMTP_USER: 'test@example.com'
+          SMTP_PASS: 'test-pass'
+          NODE_ENV: test
+          # Naming two paths already excludes everything else, so this changes nothing about
+          # what runs. It is set so the intent is explicit rather than incidental.
+          VITEST_EXCLUDE_A1H: '1'
 
   migration-image:
     runs-on: ubuntu-latest

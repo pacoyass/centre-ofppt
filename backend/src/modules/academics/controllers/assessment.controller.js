@@ -172,6 +172,33 @@ export class AssessmentController {
   }
 
   /**
+   * `DELETE /api/assessments/:assessmentId`.
+   *
+   * Answers `200` with what was removed rather than the conventional `204`,
+   * because the teacher's list is refreshed from this response and the title it
+   * carries is what the confirmation names. A `204` would leave the client
+   * re-reading a collection to learn what it already knew.
+   */
+  static async deleteAssessment(req, res, next) {
+    try {
+      const teacherId = AssessmentController.requireTeacherId(req);
+
+      const removed = await AssessmentService.deleteAssessment({
+        teacherId,
+        assessmentId: req.params.assessmentId,
+        actor: {
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+        },
+      });
+
+      return res.json({ status: 'success', data: removed });
+    } catch (error) {
+      return next(error);
+    }
+  }
+
+  /**
    * `POST /api/assessments/:assessmentId/restore`.
    */
   static async restoreAssessment(req, res, next) {

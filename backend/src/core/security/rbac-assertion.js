@@ -20,6 +20,7 @@
 
 import {
   PERMISSIONS,
+  policyPermissionNames,
   ROLE_PERMISSIONS,
   ROLES,
 } from '../../../prisma/role-catalogue.js';
@@ -91,9 +92,9 @@ export async function findRoleCatalogueProblems(prisma) {
     if (!roleNames.has(roleName)) continue;
 
     const policy = ROLE_PERMISSIONS[roleName];
-    // `ALL` is defined as "every permission present in the database", which is
-    // how the catalogue keeps SUPERADMIN complete when a permission is added.
-    const expected = policy === 'ALL' ? allPermissionNames : new Set(policy);
+    // An explicit list only. An unknown policy value throws (fail closed)
+    // instead of expanding to every permission present in the database.
+    const expected = new Set(policyPermissionNames(roleName, policy));
     const actual = grantedByRole.get(roleName) ?? new Set();
 
     const missing = [...expected].filter((name) => !actual.has(name)).sort();
