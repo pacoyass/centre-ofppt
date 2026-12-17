@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ACADEMIC_OPERATION_PERMISSIONS,
   PERMISSIONS,
+  PLATFORM_PERMISSIONS,
   ROLE_PERMISSIONS,
   ROLES,
 } from '../../prisma/role-catalogue.js';
@@ -54,28 +55,7 @@ const ACADEMIC_PERMISSIONS = [
   'appeals:write',
 ];
 
-/** The 19 platform/account permissions that remain after the commercial cleanup. */
-const PLATFORM_PERMISSIONS = [
-  'users:read',
-  'users:write',
-  'users:delete',
-  'roles:read',
-  'roles:write',
-  'roles:delete',
-  'permissions:read',
-  'permissions:write',
-  'permissions:delete',
-  'permissions:assign',
-  'audit-logs:read',
-  'invitations:read',
-  'invitations:write',
-  'security:read',
-  'security:write',
-  'profile:read',
-  'profile:write',
-  'settings:read',
-  'settings:write',
-];
+/** The platform permissions are imported from the catalogue, never re-listed. */
 
 const ADMIN_PERMISSIONS = [
   'audit-logs:read',
@@ -261,10 +241,20 @@ describe.skipIf(!dbUp)(
       expect(await permissionsOf('USER')).toEqual([...USER_PERMISSIONS].sort());
     });
 
-    it('keeps SUPERADMIN on its ALL-permissions rule', async () => {
+    it('gives SUPERADMIN the 19 platform permissions and no academic permission', async () => {
       const total = await prisma.permission.count();
       expect(total).toBe(31);
-      expect(await permissionsOf('SUPERADMIN')).toHaveLength(total);
+      expect(await permissionsOf('SUPERADMIN')).toEqual(
+        [...PLATFORM_PERMISSIONS].sort(),
+      );
+      expect(ROLE_PERMISSIONS.SUPERADMIN).toHaveLength(19);
+      expect(
+        ROLE_PERMISSIONS.SUPERADMIN.some((name) =>
+          /^(classes|students|enrollments|assessments|grading|appeals):/.test(
+            name,
+          ),
+        ),
+      ).toBe(false);
     });
 
     it('is idempotent on re-run', async () => {

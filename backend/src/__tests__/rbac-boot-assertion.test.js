@@ -39,9 +39,8 @@ const MUTATIONS = [
 ];
 
 /** The grants a role must hold under the catalogue's policy. */
-function expectedGrants(roleName, allNames) {
-  const policy = ROLE_PERMISSIONS[roleName];
-  return policy === 'ALL' ? [...allNames] : [...policy];
+function expectedGrants(roleName) {
+  return [...ROLE_PERMISSIONS[roleName]];
 }
 
 /**
@@ -151,8 +150,42 @@ describe('boot-time RBAC assertion (Roadmap 1.7)', () => {
       ).toBe(false);
     });
 
-    it('defines SUPERADMIN as every permission present in the database', () => {
-      expect(ROLE_PERMISSIONS.SUPERADMIN).toBe('ALL');
+    it('fails closed instead of expanding an invalid ALL policy', async () => {
+      const original = ROLE_PERMISSIONS.SUPERADMIN;
+      ROLE_PERMISSIONS.SUPERADMIN = 'ALL';
+      try {
+        const state = {
+          roleNames: REQUIRED_ROLE_NAMES,
+          permissionNames: ALL_PERMISSION_NAMES,
+          grantsByRole: {
+            SUPERADMIN: ALL_PERMISSION_NAMES,
+            TEACHER: [...ROLE_PERMISSIONS.TEACHER],
+            ADMIN: [...ROLE_PERMISSIONS.ADMIN],
+            USER: [...ROLE_PERMISSIONS.USER],
+          },
+        };
+
+        await expect(
+          findRoleCatalogueProblems(buildPrisma(state).prisma),
+        ).rejects.toThrow(/invalid permission policy/);
+      } finally {
+        ROLE_PERMISSIONS.SUPERADMIN = original;
+      }
+    });
+
+    it('gives SUPERADMIN the platform permissions only, never an academic one', () => {
+      expect(ROLE_PERMISSIONS.SUPERADMIN).toEqual(
+        PERMISSIONS.filter(
+          (permission) => permission.domain !== 'academic',
+        ).map(keyOf),
+      );
+      expect(
+        ROLE_PERMISSIONS.SUPERADMIN.some((name) =>
+          /^(classes|students|enrollments|assessments|grading|appeals):/.test(
+            name,
+          ),
+        ),
+      ).toBe(false);
     });
   });
 
@@ -195,7 +228,7 @@ describe('boot-time RBAC assertion (Roadmap 1.7)', () => {
       const state = validState({
         roleNames: without(REQUIRED_ROLE_NAMES, 'TEACHER'),
         grantsByRole: {
-          SUPERADMIN: ALL_PERMISSION_NAMES,
+          SUPERADMIN: [...ROLE_PERMISSIONS.SUPERADMIN],
           ADMIN: [...ROLE_PERMISSIONS.ADMIN],
           USER: [...ROLE_PERMISSIONS.USER],
         },
@@ -209,11 +242,24 @@ describe('boot-time RBAC assertion (Roadmap 1.7)', () => {
 
     it('fails when a required permission is missing', async () => {
       const permissionNames = without(ALL_PERMISSION_NAMES, 'security:read');
-      const { prisma } = buildPrisma(validState({ permissionNames }));
+      const { prisma } = buildPrisma({
+        permissionNames,
+        roleNames: REQUIRED_ROLE_NAMES,
+        grantsByRole: {
+          SUPERADMIN: [...ROLE_PERMISSIONS.SUPERADMIN],
+          TEACHER: [...ROLE_PERMISSIONS.TEACHER],
+          ADMIN: [...ROLE_PERMISSIONS.ADMIN],
+          USER: [...ROLE_PERMISSIONS.USER],
+        },
+      });
 
       const problems = await findRoleCatalogueProblems(prisma);
 
-      expect(problems).toEqual(["Permission 'security:read' is missing."]);
+      // The catalogue row is missing, and SUPERADMIN's grant for it can no
+      // longer be resolved from the permission rows: both are reported.
+      expect(problems).toHaveLength(2);
+      expect(problems[0]).toContain("Permission 'security:read' is missing.");
+      expect(problems[1]).toContain("Role 'SUPERADMIN' is missing 1");
     });
 
     it('fails when TEACHER is missing an invited-student permission', async () => {

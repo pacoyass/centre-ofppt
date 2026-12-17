@@ -276,9 +276,21 @@ export const ACADEMIC_PERMISSIONS = PERMISSIONS.filter(
 export const isAcademicPermission = (permission) =>
   ACADEMIC_PERMISSIONS.includes(permission);
 
+/**
+ * The platform-administration domain: every permission that is not academic.
+ *
+ * SUPERADMIN receives exactly these grants. It must never hold an academic
+ * permission: platform administration and teaching are separate capabilities,
+ * and the middleware denies academic permissions to any ADMIN/SUPERADMIN
+ * account even if a stale grant remains.
+ */
+export const PLATFORM_PERMISSIONS = PERMISSIONS.filter(
+  (permission) => permission.domain !== 'academic',
+).map((permission) => `${permission.resource}:${permission.action}`);
+
 // ---------------------------------------------------------------------------
 // Role → Permission mapping
-// SUPERADMIN gets ALL permissions present in the database.
+// SUPERADMIN gets the platform permissions only; academic ones are TEACHER-only.
 // ADMIN manages users & invitations, reads audit logs. No academic permission.
 // USER accesses only their own profile and settings.
 // TEACHER holds the 12 academic permissions plus the two invitation permissions
@@ -288,7 +300,7 @@ export const isAcademicPermission = (permission) =>
 // holds no user, role, permission, audit-log or security permission.
 // ---------------------------------------------------------------------------
 export const ROLE_PERMISSIONS = {
-  SUPERADMIN: 'ALL',
+  SUPERADMIN: PLATFORM_PERMISSIONS,
   TEACHER: [
     'classes:read',
     'classes:write',
@@ -320,6 +332,29 @@ export const ROLE_PERMISSIONS = {
   ],
   USER: ['profile:read', 'profile:write', 'settings:read'],
 };
+
+/**
+ * Returns a role's explicit permission list, or throws.
+ *
+ * The old `'ALL'` sentinel is gone: a policy must name every permission it
+ * grants. An unknown value fails closed instead of expanding to every
+ * permission in the database, which would silently hand a role all access.
+ *
+ * @param {string} roleName role the policy belongs to (used in the error)
+ * @param {unknown} [policy] policy value; defaults to the catalogue entry
+ * @returns {string[]}
+ */
+export function policyPermissionNames(
+  roleName,
+  policy = ROLE_PERMISSIONS[roleName],
+) {
+  if (!Array.isArray(policy)) {
+    throw new Error(
+      `Role '${roleName}' has an invalid permission policy: expected an explicit permission list, received ${JSON.stringify(policy)}.`,
+    );
+  }
+  return policy;
+}
 
 /**
  * Roles whose *description* may be refreshed in place. Strictly scoped: no
@@ -420,16 +455,6 @@ export async function seedRoleCatalogue(
     permissionIds.set(name, created.id);
   }
 
-  // 'ALL' follows the database so that a role granted every permission keeps
-  // receiving newly added ones on the next run.
-  const allPermissionNames = dryRun
-    ? PERMISSIONS.map(
-        (permission) => `${permission.resource}:${permission.action}`,
-      )
-    : (await prisma.permission.findMany({ select: { name: true } })).map(
-        (row) => row.name,
-      );
-
   for (const [roleName, permissions] of Object.entries(ROLE_PERMISSIONS)) {
     const roleId = roleIds.get(roleName);
 
@@ -443,8 +468,9 @@ export async function seedRoleCatalogue(
       );
     }
 
-    const targetNames =
-      permissions === 'ALL' ? allPermissionNames : permissions;
+    // An explicit list only. `policyPermissionNames` throws on an unknown
+    // policy value, so no role can silently receive every permission again.
+    const targetNames = policyPermissionNames(roleName, permissions);
 
     for (const permissionName of targetNames) {
       const permissionId = permissionIds.get(permissionName);

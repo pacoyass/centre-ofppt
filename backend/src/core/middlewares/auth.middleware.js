@@ -163,15 +163,25 @@ export const requirePermission = (permission) => {
     const hasAdminBypass =
       roles.includes('ADMIN') || roles.includes('SUPERADMIN');
 
-    // A-1-g: the single combined SUPERADMIN + TEACHER account must not bypass
-    // academic permission checks. Every ordinary ADMIN/SUPERADMIN account, and
-    // that combined account on a non-academic permission, keeps the bypass.
-    const isCombinedSuperadminTeacher =
-      roles.includes('SUPERADMIN') && roles.includes('TEACHER');
-    const mustCheckAcademicPermission =
-      isCombinedSuperadminTeacher && isAcademicPermission(permission);
+    // Academic permissions belong to TEACHER alone. A platform administrator
+    // (ADMIN, SUPERADMIN, or a forbidden ADMIN/SUPERADMIN + TEACHER combination)
+    // never satisfies one, even when a stale grant is still stored: there is no
+    // bypass on this path.
+    if (isAcademicPermission(permission)) {
+      if (
+        hasAdminBypass ||
+        !roles.includes('TEACHER') ||
+        !req.user?.permissions?.includes(permission)
+      ) {
+        throw new ForbiddenError(
+          `Permission denied: ${permission} required`,
+          'PERMISSION_DENIED',
+        );
+      }
+      return next();
+    }
 
-    if (hasAdminBypass && !mustCheckAcademicPermission) {
+    if (hasAdminBypass) {
       return next();
     }
 

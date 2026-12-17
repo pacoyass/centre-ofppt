@@ -332,16 +332,16 @@ describe('requirePermission', () => {
     ).toThrow(expect.objectContaining({ statusCode: 403 }));
   });
 
-  it('T2: allows the combined SUPERADMIN + TEACHER account holding the academic permission', () => {
+  it('T2: denies the combined SUPERADMIN + TEACHER account even with a stale academic grant', () => {
     const req = {
       user: {
         roles: ['SUPERADMIN', 'TEACHER'],
         permissions: ['classes:read'],
       },
     };
-    const next = vi.fn();
-    requirePermission('classes:read')(req, mockRes(), next);
-    expect(next).toHaveBeenCalledWith();
+    expect(() =>
+      requirePermission('classes:read')(req, mockRes(), vi.fn()),
+    ).toThrow(expect.objectContaining({ statusCode: 403 }));
   });
 
   it('T3: keeps the admin bypass for the combined account on a non-academic permission', () => {
@@ -353,18 +353,46 @@ describe('requirePermission', () => {
     expect(next).toHaveBeenCalledWith();
   });
 
-  it('T4: keeps the bypass for an ordinary ADMIN account, including academic permissions', () => {
+  it('T4: denies an ordinary ADMIN account an academic permission', () => {
     const req = { user: { roles: ['ADMIN'], permissions: [] } };
-    const next = vi.fn();
-    requirePermission('classes:read')(req, mockRes(), next);
-    expect(next).toHaveBeenCalledWith();
+    expect(() =>
+      requirePermission('classes:read')(req, mockRes(), vi.fn()),
+    ).toThrow(expect.objectContaining({ statusCode: 403 }));
   });
 
-  it('T5: keeps the bypass for an ordinary SUPERADMIN account, including academic permissions', () => {
+  it('T5: denies an ordinary SUPERADMIN account an academic permission', () => {
     const req = { user: { roles: ['SUPERADMIN'], permissions: [] } };
-    const next = vi.fn();
-    requirePermission('classes:read')(req, mockRes(), next);
-    expect(next).toHaveBeenCalledWith();
+    expect(() =>
+      requirePermission('classes:read')(req, mockRes(), vi.fn()),
+    ).toThrow(expect.objectContaining({ statusCode: 403 }));
+  });
+
+  it('T9: denies a SUPERADMIN carrying a stale academic grant', () => {
+    const req = {
+      user: { roles: ['SUPERADMIN'], permissions: ['classes:read'] },
+    };
+    expect(() =>
+      requirePermission('classes:read')(req, mockRes(), vi.fn()),
+    ).toThrow(expect.objectContaining({ statusCode: 403 }));
+  });
+
+  it('T10: denies ADMIN + SUPERADMIN an academic permission', () => {
+    const req = {
+      user: {
+        roles: ['ADMIN', 'SUPERADMIN'],
+        permissions: ['classes:read'],
+      },
+    };
+    expect(() =>
+      requirePermission('classes:read')(req, mockRes(), vi.fn()),
+    ).toThrow(expect.objectContaining({ statusCode: 403 }));
+  });
+
+  it('T11: denies a TEACHER without the required academic grant', () => {
+    const req = { user: { roles: ['TEACHER'], permissions: [] } };
+    expect(() =>
+      requirePermission('classes:read')(req, mockRes(), vi.fn()),
+    ).toThrow(expect.objectContaining({ statusCode: 403 }));
   });
 
   it('T6: denies a USER account without the required permission', () => {
